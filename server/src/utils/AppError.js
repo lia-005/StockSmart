@@ -1,11 +1,13 @@
-// An error we throw on purpose, with an HTTP status code and optional
-// per-field messages (so the frontend can show inline validation).
+
 class AppError extends Error {
-  constructor(message, statusCode = 500, fieldErrors = null) {
+  constructor(message, statusCode, errors = null) {
     super(message);
+
     this.statusCode = statusCode;
-    this.fieldErrors = fieldErrors;
+    this.errors = errors;
     this.isOperational = true;
+
+    Error.captureStackTrace(this, this.constructor);
   }
 }
 
