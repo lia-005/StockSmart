@@ -1,0 +1,25 @@
+{
+  "name": "stocksmart-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "StockSmart REST API (Express + MongoDB)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^8.24.14"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
