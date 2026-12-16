@@ -1,12 +1,14 @@
+
 const express = require('express');
 const cors = require('cors');
 const config = require('./config/env');
+const dashboardRoutes = require('./routes/dashboardRoutes');
 const authRoutes = require('./routes/authRoutes');
-const { notFound, errorHandler } = require('./middleware/errorHandler');
 const productRoutes = require('./routes/productRoutes');
 const movementRoutes = require('./routes/movementRoutes');
+const reportRoutes = require('./routes/reportRoutes');
 
-app.use('/api/products', movementRoutes);
+const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
 
@@ -19,8 +21,9 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
-// Phase 2+ will mount /api/products, /api/sales, /api/dashboard here.
-
+app.use('/api', movementRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/reports', reportRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

@@ -11,16 +11,63 @@ const money = (v=0) => new Intl.NumberFormat("en-IN", { style:"currency", curren
 const number = (v=0) => new Intl.NumberFormat("en-IN").format(Number(v || 0));
 const getList = (d, key) => {
   const x = d?.[key] ?? d?.data?.[key] ?? d?.data ?? d;
+  const dailyMovements = movements.filter(
+  (m) => m.createdAt && localDateKey(m.createdAt) === selectedDate
+);
   return Array.isArray(x) ? x : (Array.isArray(x?.items) ? x.items : []);
 };
 const nav = [
   ["Dashboard", LayoutDashboard], ["Products", Package],
   ["Stock movements", ArrowLeftRight], ["Sales report", ChartNoAxesCombined]
 ];
+const localDateKey = (value) => {
+  const d = new Date(value);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+};
+
+const panelStyle = {
+  position: "absolute",
+  top: "48px",
+  right: "0",
+  width: "300px",
+  maxHeight: "420px",
+  overflowY: "auto",
+  background: "#ffffff",
+  color: "#172033",
+  padding: "18px",
+  borderRadius: "12px",
+  boxShadow: "0 8px 30px rgba(0,0,0,0.16)",
+  border: "1px solid #e5e7eb",
+  zIndex: 1000
+};
+
+const inputStyle = {
+  width: "100%",
+  padding: "10px",
+  marginTop: "8px",
+  marginBottom: "12px",
+  border: "1px solid #d1d5db",
+  borderRadius: "7px"
+};
+
+const itemStyle = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  padding: "10px 0",
+  borderBottom: "1px solid #eeeeee"
+};
 
 function App() {
   const [token, setToken] = useState(localStorage.getItem("stocksmart_token"));
   const [user, setUser] = useState(null);
+  const [showProfile, setShowProfile] = useState(false);
+const [showCalendar, setShowCalendar] = useState(false);
+const [showNotifications, setShowNotifications] = useState(false);
   const [page, setPage] = useState("Dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState("");
@@ -36,6 +83,11 @@ function App() {
   const [editing, setEditing] = useState(null);
   const [authMode, setAuthMode] = useState("login");
 
+  const [selectedDate, setSelectedDate] = useState(
+  new Date().getFullYear() + "-" +
+  String(new Date().getMonth() + 1).padStart(2, "0") + "-" +
+  String(new Date().getDate()).padStart(2, "0")
+);
   const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 3200); };
   const loadAll = async () => {
     setBusy(true);
@@ -96,7 +148,136 @@ function App() {
     </aside>
     {mobileNav && <div className="scrim" onClick={()=>setMobileNav(false)}/>}
     <main className="main">
-      <header className="topbar"><div className="top-left"><button className="menu-btn" onClick={()=>setMobileNav(true)}><Menu/></button><div><div className="eyebrow">YOUR BUSINESS AT A GLANCE</div><h1>{page}</h1></div></div><div className="top-actions"><span className="date-pill"><CalendarDays size={15}/> {new Date().toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}</span><button className="icon-btn" onClick={()=>notify(lowCount ? `${lowCount} products need restocking` : "You're all caught up!")}><Bell size={18}/>{lowCount>0&&<i/>}</button><div className="avatar top-avatar">{(user?.name||"U").slice(0,1).toUpperCase()}</div></div></header>
+  
+<header className="topbar">
+  <div className="top-left">
+    <button className="menu-btn" onClick={() => setMobileNav(true)}>
+      <Menu />
+    </button>
+    <div>
+      <div className="eyebrow">YOUR BUSINESS AT A GLANCE</div>
+      <h1>{page}</h1>
+    </div>
+  </div>
+
+  <div className="top-actions" style={{ position: "relative" }}>
+    {/* Calendar */}
+    <button
+      className="date-pill"
+      onClick={() => {
+        setShowCalendar(!showCalendar);
+        setShowProfile(false);
+        setShowNotifications(false);
+      }}
+    >
+      <CalendarDays size={15} />
+      {new Date(selectedDate + "T12:00:00").toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric"
+      })}
+    </button>
+
+    {showCalendar && (
+      <div style={panelStyle}>
+        <h3>Daily stock records</h3>
+        <label>Select date</label>
+        <input
+          type="date"
+          value={selectedDate}
+          onChange={e => setSelectedDate(e.target.value)}
+          style={inputStyle}
+        />
+
+        <h4>Activity on selected date</h4>
+
+        {dailyMovements.length ? dailyMovements.map((m, i) => (
+          <div key={m._id || i} style={itemStyle}>
+            <b>{m.product?.name || m.productName || "Product"}</b>
+            <small>
+              {m.type} · Quantity: {Math.abs(m.quantity)}
+            </small>
+          </div>
+        )) : (
+          <p className="muted">No stock records for this date.</p>
+        )}
+      </div>
+    )}
+
+    {/* Notifications */}
+    <button
+      className="icon-btn"
+      onClick={() => {
+        setShowNotifications(!showNotifications);
+        setShowCalendar(false);
+        setShowProfile(false);
+      }}
+    >
+      <Bell size={18} />
+      {lowCount > 0 && <i />}
+    </button>
+
+    {showNotifications && (
+      <div style={panelStyle}>
+        <h3>Notifications</h3>
+
+        <h4>Low stock alerts</h4>
+        {products.filter(
+          p => Number(p.quantity || 0) < Number(p.lowStockThreshold || 0)
+        ).length ? products.filter(
+          p => Number(p.quantity || 0) < Number(p.lowStockThreshold || 0)
+        ).map(p => (
+          <div key={p._id || p.id} style={itemStyle}>
+            <b>{p.name}</b>
+            <small>
+              Only {p.quantity} units left. Threshold: {p.lowStockThreshold}
+            </small>
+          </div>
+        )) : <p className="muted">No low stock alerts.</p>}
+
+        <h4>Recent activity</h4>
+        {movements.slice(0, 5).map((m, i) => (
+          <div key={m._id || i} style={itemStyle}>
+            <b>{m.product?.name || m.productName || "Product"}</b>
+            <small>{m.type} · {Math.abs(m.quantity)} units</small>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* Profile */}
+    <button
+      className="avatar top-avatar"
+      onClick={() => {
+        setShowProfile(!showProfile);
+        setShowCalendar(false);
+        setShowNotifications(false);
+      }}
+    >
+      {(user?.name || "U").slice(0, 1).toUpperCase()}
+    </button>
+
+    {showProfile && (
+      <div style={panelStyle}>
+        <h3>My Profile</h3>
+        <div style={itemStyle}>
+          <b>{user?.name || "Store Owner"}</b>
+          <small>{user?.email || "StockSmart account"}</small>
+          <small>{user?.shopName || "My Store"}</small>
+        </div>
+
+        <button
+          className="secondary-btn"
+          style={{ width: "100%" }}
+          onClick={logout}
+        >
+          <LogOut size={15} /> Logout
+        </button>
+      </div>
+    )}
+  </div>
+</header>
+
       <div className="content">
         {page==="Dashboard" && <Dashboard stats={displayStats} products={products} movements={movements} lowCount={lowCount} setPage={setPage} refresh={loadAll} busy={busy}/>}
         {page==="Products" && <Products products={filtered} allCount={products.length} search={search} setSearch={setSearch} category={category} setCategory={setCategory} lowOnly={lowOnly} setLowOnly={setLowOnly} onAdd={()=>{setEditing(null);setModal("product")}} onEdit={p=>{setEditing(p);setModal("product")}} onDelete={async p=>{if(!confirm(`Delete ${p.name}?`))return;try{await request(`/products/${p._id||p.id}`,{method:"DELETE"});notify("Product deleted");loadAll()}catch(e){notify(e.message)}}} />}
