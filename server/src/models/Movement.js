@@ -29,8 +29,12 @@ const movementSchema = new mongoose.Schema(
 
     // Sale snapshot. Stored at sale time so reports never recalculate from today's price/category.
     unitPrice: { type: Number, min: 0, validate: integer },
+    gstRate: { type: Number, min: 0, max: 100, validate: integer },
     taxable: { type: Number, min: 0, validate: integer },
     gst: { type: Number, min: 0, validate: integer },
+    cgst: { type: Number, min: 0, validate: integer },
+    sgst: { type: Number, min: 0, validate: integer },
+    igst: { type: Number, min: 0, validate: integer },
     costRemoved: { type: Number, min: 0, validate: integer },
     profit: { type: Number, validate: integer }, // can be negative if sold below cost
 

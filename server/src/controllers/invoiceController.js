@@ -115,7 +115,11 @@ const createInvoice = asyncHandler(async (req, res) => {
         }
 
         const taxable = gross - discount;
-        const gstRate = GST_RATES[product.category];
+        const gstRate =
+          item.gstRate === undefined ? GST_RATES[product.category] : item.gstRate;
+        if (!Number.isSafeInteger(gstRate) || gstRate < 0 || gstRate > 100) {
+          throw new AppError('GST rate must be a whole percentage from 0 to 100', 400);
+        }
         const gst = calculateGst(taxable, gstRate, body.supplyType);
 
         const costRemoved =
@@ -146,7 +150,11 @@ const createInvoice = asyncHandler(async (req, res) => {
           product,
           quantity: item.quantity,
           unitPrice,
+          gstRate,
           taxable,
+          cgst: gst.cgst,
+          sgst: gst.sgst,
+          igst: gst.igst,
           gst: gst.gstAmount,
           costRemoved,
           profit: taxable - costRemoved,
@@ -206,13 +214,17 @@ const createInvoice = asyncHandler(async (req, res) => {
           type: 'sale',
           quantity: -movement.quantity,
           unitPrice: movement.unitPrice,
+          gstRate: movement.gstRate,
           taxable: movement.taxable,
           gst: movement.gst,
+          cgst: movement.cgst,
+          sgst: movement.sgst,
+          igst: movement.igst,
           costRemoved: movement.costRemoved,
           profit: movement.profit,
           note: `Invoice ${savedInvoice.invoiceNumber}`,
         })),
-        { session }
+        { session, ordered: true }
       );
 
       invoice = savedInvoice;

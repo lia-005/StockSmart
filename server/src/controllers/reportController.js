@@ -27,18 +27,51 @@ const getSalesReport = asyncHandler(async (req, res) => {
 
   const movements = await Movement.find(filter)
     .populate('product', 'name sku')
+    .populate({
+      path: 'invoice',
+      match: { owner: req.user._id },
+      select: 'invoiceNumber items supplyType status',
+    })
     .sort({ createdAt: -1 });
 
-  const sales = movements.map((movement) => ({
-    _id: movement._id,
-    date: movement.createdAt,
-    product: movement.product,
-    productName: movement.product?.name || 'Deleted product',
-    quantity: Math.abs(movement.quantity),
-    taxableAmount: movement.taxable || 0,
-    gstAmount: movement.gst || 0,
-    profit: movement.profit || 0,
-  }));
+  const sales = movements.filter(
+    (movement) => movement.invoice?.status !== 'cancelled'
+  ).map((movement) => {
+    const quantity = Math.abs(movement.quantity);
+    const invoiceItem = movement.invoice?.items?.find(
+      (item) =>
+        String(item.product) === String(movement.product?._id) &&
+        item.quantity === quantity &&
+        item.unitPrice === movement.unitPrice &&
+        item.taxable === movement.taxable
+    );
+    const cgst = movement.cgst ?? invoiceItem?.cgst ?? null;
+    const sgst = movement.sgst ?? invoiceItem?.sgst ?? null;
+    const igst = movement.igst ?? invoiceItem?.igst ?? null;
+    const taxableAmount = movement.taxable || 0;
+    const gstAmount = movement.gst || 0;
+
+    return {
+      _id: movement._id,
+      date: movement.createdAt,
+      product: movement.product,
+      productName: movement.product?.name || 'Deleted product',
+      quantity,
+      unitPrice: movement.unitPrice ?? 0,
+      priceIncludesTax: !movement.invoice,
+      taxableAmount,
+      gstAmount,
+      gstRate: movement.gstRate ?? invoiceItem?.gstRate ?? null,
+      cgst,
+      sgst,
+      igst,
+      taxBreakdownAvailable: cgst !== null && sgst !== null && igst !== null,
+      costOfGoodsSold: movement.costRemoved || 0,
+      profit: movement.profit || 0,
+      invoiceNumber: movement.invoice?.invoiceNumber || null,
+      supplyType: movement.invoice?.supplyType || null,
+    };
+  });
 
   const totals = sales.reduce(
     (sum, sale) => ({

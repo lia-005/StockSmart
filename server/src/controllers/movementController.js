@@ -4,6 +4,7 @@ const Product = require('../models/Product');
 const Movement = require('../models/Movement');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
+const { isValidObjectId } = require('../utils/productValidation');
 
 const GST_RATES = {
   Electronics: 18,
@@ -22,7 +23,7 @@ const createMovement = asyncHandler(async (req, res) => {
   const { productId } = req.params;
   const { type, quantity, note, unitCost } = req.body;
 
-  if (!mongoose.isValidObjectId(productId)) {
+  if (!isValidObjectId(productId)) {
     throw new AppError('Invalid product ID', 400);
   }
 
@@ -132,6 +133,7 @@ const createMovement = asyncHandler(async (req, res) => {
 
         movementData.quantity = -soldQuantity;
         movementData.unitPrice = product.sellingPrice;
+        movementData.gstRate = gstRate;
         movementData.taxable = taxable;
         movementData.gst = gst;
         movementData.costRemoved = costRemoved;
@@ -214,7 +216,7 @@ const createMovement = asyncHandler(async (req, res) => {
 const getMovements = asyncHandler(async (req, res) => {
   const filter = { owner: req.user._id };
   if (req.query.productId) {
-    if (!mongoose.isValidObjectId(req.query.productId)) {
+    if (!isValidObjectId(req.query.productId)) {
       throw new AppError('Invalid product id', 400);
     }
     filter.product = req.query.productId;

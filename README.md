@@ -108,6 +108,11 @@ The UI requires an explicit intra-state or inter-state supply choice. Verify GST
 place of supply, discount treatment, and Indian tax reporting requirements with a
 qualified accountant or tax professional.
 
+Invoice unit prices are GST-exclusive. Per-line discounts reduce the taxable amount,
+then the entered per-line GST rate is applied; for example, ₹500 with no discount and
+an 18% rate totals ₹590. Invoice and sales-report totals use the same stored taxable
+and GST amounts.
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |

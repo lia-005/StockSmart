@@ -15,6 +15,15 @@ const money = (paise=0) => new Intl.NumberFormat("en-IN", {
   maximumFractionDigits:2
 }).format(Number(paise || 0) / 100);
 const number = (v=0) => new Intl.NumberFormat("en-IN").format(Number(v || 0));
+const DEFAULT_GST_RATES = { Electronics:18, Stationery:12, Accessories:18, Other:5 };
+const escapeHtml = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+const createInvoiceItem = product => ({
+  productId: product?._id || product?.id || "",
+  quantity: "1",
+  unitPrice: product ? (Number(product.sellingPrice || 0) / 100).toFixed(2) : "",
+  gstRate: String(DEFAULT_GST_RATES[product?.category] ?? 0),
+  discount: "0"
+});
 const getList = (d, key) => {
   const x = d?.[key] ?? d?.data?.[key] ?? d?.data ?? d;
   return Array.isArray(x) ? x : (Array.isArray(x?.items) ? x.items : []);
@@ -80,6 +89,8 @@ const [showNotifications, setShowNotifications] = useState(false);
   const [products, setProducts] = useState([]);
   const [movements, setMovements] = useState([]);
   const [report, setReport] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
   const [invoices, setInvoices] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -113,6 +124,19 @@ const [showNotifications, setShowNotifications] = useState(false);
       notify(e.message);
     } finally { setBusy(false); }
   };
+  const loadSalesReport = async () => {
+    setReportLoading(true);
+    setReportError("");
+    try {
+      const data = await request("/reports/sales");
+      setReport(unwrap(data, "report") || data);
+    } catch (error) {
+      setReportError(error.message);
+      notify(error.message);
+    } finally {
+      setReportLoading(false);
+    }
+  };
   useEffect(() => {
     if (!token) return;
     request("/auth/me")
@@ -128,7 +152,7 @@ const [showNotifications, setShowNotifications] = useState(false);
   }, [token]);
   useEffect(() => {
     if (page !== "Sales report" || !token) return;
-    request("/reports/sales").then(d => setReport(unwrap(d, "report") || d)).catch(e => notify(e.message));
+    loadSalesReport();
   }, [page, token]);
   useEffect(() => {
     if (page !== "Invoices" || !token) return;
@@ -139,7 +163,8 @@ const [showNotifications, setShowNotifications] = useState(false);
 
   const logout = () => {
     localStorage.removeItem("stocksmart_token"); setToken(null); setUser(null);
-    setProducts([]); setMovements([]); setStats({});
+    setProducts([]); setMovements([]); setStats({}); setReport(null); setInvoices([]);
+    setReportError("");
   };
   if (!token) return <AuthScreen mode={authMode} setMode={setAuthMode} onSuccess={(t,u) => {
     localStorage.setItem("stocksmart_token", t); setToken(t); setUser(u);
@@ -302,9 +327,9 @@ const [showNotifications, setShowNotifications] = useState(false);
 
       <div className="content">
         {page==="Dashboard" && <Dashboard stats={displayStats} products={products} movements={movements} lowCount={lowCount} setPage={setPage} setLowOnly={setLowOnly} refresh={loadAll} busy={busy}/>}
-        {page==="Products" && <Products products={filtered} allCount={products.length} search={search} setSearch={setSearch} category={category} setCategory={setCategory} lowOnly={lowOnly} setLowOnly={setLowOnly} onAdd={()=>{setEditing(null);setModal("product")}} onEdit={p=>{setEditing(p);setModal("product")}} onDelete={async p=>{if(!confirm(`Delete ${p.name}?`))return;try{await request(`/products/${p._id||p.id}`,{method:"DELETE"});notify("Product deleted");loadAll()}catch(e){notify(e.message)}}} />}
+        {page==="Products" && <Products products={filtered} allCount={products.length} search={search} setSearch={setSearch} category={category} setCategory={setCategory} lowOnly={lowOnly} setLowOnly={setLowOnly} onAdd={()=>{setEditing(null);setModal("product")}} onEdit={p=>{setEditing(p);setModal("product")}} onDelete={async p=>{if(!confirm(`Delete ${p.name}?`))return false;try{await request(`/products/${p._id||p.id}`,{method:"DELETE"});notify("Product deleted");await loadAll();return true}catch(e){notify(e.message);return false}}} />}
         {page==="Stock movements" && <Movements movements={movements} products={products} onAdd={()=>setModal("movement")} refresh={loadAll}/>}
-        {page==="Sales report" && <SalesReport report={report} />}
+        {page==="Sales report" && <SalesReport report={report} loading={reportLoading} error={reportError} onRetry={loadSalesReport}/>}
         {page==="Invoices" && <Invoices invoices={invoices} onAdd={()=>setModal("invoice")} refresh={async()=>{try{const d=await request("/invoices");setInvoices(getList(d,"invoices"))}catch(e){notify(e.message)}}} notify={notify}/>}
       </div>
       <footer>© {new Date().getFullYear()} StockSmart <span>Simple inventory. Smarter business.</span></footer>
@@ -331,7 +356,7 @@ function AuthScreen({mode,setMode,onSuccess,notify}) {
   <label>Email address</label><input type="email" name="email" placeholder="you@example.com" value={form.email} onChange={change} required/>  <label>Password</label><input type="password" name="password" placeholder="Minimum 8 characters" value={form.password} onChange={change} required minLength="8" maxLength="72"/><button className="primary-btn full" disabled={loading}>{loading?"Please wait…":mode==="login"?"Sign in":"Create account"} <span>→</span></button><div className="auth-switch">{mode==="login"?"New to StockSmart?":"Already have an account?"} <button type="button" onClick={()=>setMode(mode==="login"?"register":"login")}>{mode==="login"?"Create account":"Sign in"}</button></div><div className="secure-note"><ShieldCheck size={14}/> Secure access to your inventory</div></form></div></div>;
 }
 
-function StatCard({label,value,sub,Icon,tone="blue",onClick}) { const content=<><span className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={18}/></span></span><span className="stat-value">{value}</span><span className="stat-sub">{sub}</span></>; return onClick?<button type="button" className="stat-card stat-card-action" onClick={onClick}>{content}</button>:<div className="stat-card">{content}</div>; }
+function StatCard({label,value,sub,Icon,tone="blue",onClick,isActive}) { const content=<><span className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={18}/></span></span><span className="stat-value">{value}</span><span className="stat-sub">{sub}</span></>; return onClick?<button type="button" className={`stat-card stat-card-action ${isActive?"active":""}`} aria-pressed={isActive===undefined?undefined:Boolean(isActive)} onClick={onClick}>{content}</button>:<div className="stat-card">{content}</div>; }
 
 function Dashboard({stats,products,movements,lowCount,setPage,setLowOnly,refresh,busy}) {
   const low=products.filter(p=>Number(p.quantity||0)<Number(p.lowStockThreshold||0)).slice(0,5);
@@ -352,9 +377,91 @@ function Dashboard({stats,products,movements,lowCount,setPage,setLowOnly,refresh
 function Empty({icon:Icon,title,text}) {return <div className="empty"><div><Icon size={21}/></div><b>{title}</b><p>{text}</p></div>}
 
 function Products({products,allCount,search,setSearch,category,setCategory,lowOnly,setLowOnly,onAdd,onEdit,onDelete}) {
+ const [selectedProduct,setSelectedProduct]=useState(null);
+ const [productMovements,setProductMovements]=useState([]);
+ const [historyLoading,setHistoryLoading]=useState(false);
+ const [historyError,setHistoryError]=useState("");
+ const loadProductMovements=async product=>{
+   setHistoryLoading(true);
+   setHistoryError("");
+   try {
+     const data=await request(`/movements?productId=${encodeURIComponent(product._id||product.id)}`);
+     setProductMovements(getList(data,"movements"));
+   } catch(error) {
+     setHistoryError(error.message);
+   } finally {
+     setHistoryLoading(false);
+   }
+ };
+ const openProduct=product=>{
+   setSelectedProduct(product);
+   setProductMovements([]);
+   loadProductMovements(product);
+ };
+ if(selectedProduct) return <ProductDetails
+   product={selectedProduct}
+   movements={productMovements}
+   loading={historyLoading}
+   error={historyError}
+   onRetry={()=>loadProductMovements(selectedProduct)}
+   onBack={()=>setSelectedProduct(null)}
+   onEdit={()=>{setSelectedProduct(null);onEdit(selectedProduct)}}
+   onDelete={async()=>{if(await onDelete(selectedProduct))setSelectedProduct(null)}}
+ />;
  return <><div className="page-intro"><div><h2>Your product catalogue</h2><p>Manage products, prices and stock thresholds.</p></div><button className="primary-btn" onClick={onAdd}><Plus size={17}/> Add product</button></div>
  <div className="toolbar"><div className="search-box"><Search size={17}/><input placeholder="Search product name or SKU…" value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={category} onChange={e=>setCategory(e.target.value)}><option>All</option>{["Electronics","Stationery","Accessories","Other"].map(x=><option key={x}>{x}</option>)}</select><label className="check-filter"><input type="checkbox" checked={lowOnly} onChange={e=>setLowOnly(e.target.checked)}/> Low stock only</label><span className="result-count">{products.length} of {allCount} products</span></div>
- <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>SELLING PRICE</th><th>QUANTITY</th><th>STATUS</th><th></th></tr></thead><tbody>{products.map(p=>{const low=Number(p.quantity||0)<Number(p.lowStockThreshold||0);return <tr key={p._id||p.id}><td><div className="table-product"><div className="product-avatar">{(p.name||"P").slice(0,1).toUpperCase()}</div><b>{p.name}</b></div></td><td className="sku">{p.sku}</td><td><span className="category-pill">{p.category}</span></td><td className="price">{money(p.sellingPrice)}</td><td><b>{number(p.quantity)}</b><small className="threshold">Threshold: {p.lowStockThreshold??0}</small></td><td><span className={`status-badge ${low?"danger":"good"}`}>{low?"Low stock":"In stock"}</span></td><td><div className="row-actions"><button title="Edit" onClick={()=>onEdit(p)}><Pencil size={15}/></button><button title="Delete" onClick={()=>onDelete(p)}><Trash2 size={15}/></button></div></td></tr>})}</tbody></table>{!products.length&&<Empty icon={Package} title="No products found" text="Try changing your search or add your first product."/>}</div></>;
+ <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>SELLING PRICE</th><th>QUANTITY</th><th>STATUS</th><th></th></tr></thead><tbody>{products.map(p=>{const low=Number(p.quantity||0)<Number(p.lowStockThreshold||0);return <tr key={p._id||p.id} className="clickable-data-row" onClick={()=>openProduct(p)}><td><div className="table-product"><div className="product-avatar">{(p.name||"P").slice(0,1).toUpperCase()}</div><button type="button" className="text-btn product-name-action" aria-label={`View product ${p.name}`} onClick={event=>{event.stopPropagation();openProduct(p)}}>{p.name}</button></div></td><td className="sku">{p.sku}</td><td><span className="category-pill">{p.category}</span></td><td className="price">{money(p.sellingPrice)}</td><td><b>{number(p.quantity)}</b><small className="threshold">Threshold: {p.lowStockThreshold??0}</small></td><td><span className={`status-badge ${low?"danger":"good"}`}>{low?"Low stock":"In stock"}</span></td><td><div className="row-actions"><button title="Edit" onClick={event=>{event.stopPropagation();onEdit(p)}}><Pencil size={15}/></button><button title="Delete" onClick={event=>{event.stopPropagation();onDelete(p)}}><Trash2 size={15}/></button></div></td></tr>})}</tbody></table>{!products.length&&<Empty icon={Package} title="No products found" text="Try changing your search or add your first product."/>}</div></>;
+}
+
+function ProductDetails({product,movements,loading,error,onRetry,onBack,onEdit,onDelete}) {
+ const quantity=Number(product.quantity||0);
+ const threshold=Number(product.lowStockThreshold||0);
+ const low=quantity<threshold;
+ const status=quantity<=0?"Out of stock":low?"Low stock":"In stock";
+ const statusTone=quantity<=0||low?"danger":"good";
+ const groups=[
+   {type:"in",title:"Stock-in records",empty:"No stock-in records for this product."},
+   {type:"sale",title:"Sales records",empty:"No sales recorded for this product."},
+   {type:"adjustment",title:"Adjustment records",empty:"No adjustments recorded for this product."}
+ ];
+ return <section className="product-detail">
+   <div className="page-intro product-detail-heading">
+     <div><button type="button" className="text-btn detail-back" onClick={onBack}>← Back to products</button><h2>Product details</h2><p>Product information and complete stock activity.</p></div>
+     <div className="button-row"><button type="button" className="secondary-btn" onClick={onEdit}><Pencil size={14}/> Edit product</button><button type="button" className="secondary-btn" onClick={onDelete}><Trash2 size={14}/> Delete product</button></div>
+   </div>
+   <section className="panel product-detail-summary">
+     <div className="product-detail-name"><div className="product-avatar">{(product.name||"P").slice(0,1).toUpperCase()}</div><div><h3>{product.name}</h3><span>{product.sku}</span></div></div>
+     <div className="product-detail-grid">
+       <div><small>CATEGORY</small><b>{product.category}</b></div>
+       <div><small>SELLING PRICE</small><b>{money(product.sellingPrice)}</b></div>
+       <div><small>AVAILABLE QUANTITY</small><b>{number(quantity)}</b></div>
+       <div><small>LOW-STOCK THRESHOLD</small><b>{number(threshold)}</b></div>
+       <div><small>STOCK VALUE</small><b>{money(product.stockValue)}</b></div>
+       <div><small>WEIGHTED AVERAGE COST</small><b>{quantity>0?money(Math.round(Number(product.stockValue||0)/quantity)):"—"}</b></div>
+       <div><small>STOCK STATUS</small><span className={`status-badge ${statusTone}`}>{status}</span></div>
+     </div>
+   </section>
+   <div className="product-history-heading"><div><h3>Stock movement history</h3><p>Stock-in, sales and adjustments are listed separately.</p></div>{!loading&&<span>{movements.length} records</span>}</div>
+   {loading&&<div className="panel detail-loading" role="status">Loading stock movement history…</div>}
+   {error&&<div className="panel detail-error" role="alert"><p>{error}</p><button type="button" className="secondary-btn" onClick={onRetry}>Retry</button></div>}
+   {!loading&&!error&&groups.map(group=>{
+     const records=movements.filter(movement=>movement.type===group.type);
+     return <section className="table-wrap product-history-table" key={group.type}>
+       <div className="table-title"><h3>{group.title}</h3><span>{records.length} records</span></div>
+       <table><thead><tr><th>DATE</th><th>QUANTITY</th><th>UNIT COST / PRICE</th><th>COST REMOVED</th><th>PROFIT</th><th>NOTE</th></tr></thead>
+         <tbody>{records.map(movement=><tr key={movement._id}>
+           <td>{movement.createdAt?new Date(movement.createdAt).toLocaleString("en-IN"):"—"}</td>
+           <td>{number(movement.quantity)}</td>
+           <td>{movement.unitCostPaise!=null?money(movement.unitCostPaise):movement.unitPrice!=null?money(movement.unitPrice):"—"}</td>
+           <td>{movement.costRemoved!=null?money(movement.costRemoved):"—"}</td>
+           <td>{movement.profit!=null?money(movement.profit):"—"}</td>
+           <td>{movement.note||"—"}</td>
+         </tr>)}</tbody>
+       </table>
+       {!records.length&&<Empty icon={ArrowLeftRight} title={group.empty} text="New records will appear here after this type of movement."/>}
+     </section>;
+   })}
+ </section>;
 }
 
 function Movements({movements,products,onAdd}) {
@@ -370,12 +477,66 @@ function Movements({movements,products,onAdd}) {
  <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>TYPE</th><th>QUANTITY</th><th>NOTE</th><th>DATE</th></tr></thead><tbody>{filtered.map((m,i)=><tr key={m._id||m.id||i}><td><b>{m.product?.name||m.productName||products.find(p=>(p._id||p.id)===m.product)?.name||"Product"}</b></td><td><span className={`status-badge ${m.type==="sale"?"danger":m.type==="in"?"good":"neutral"}`}>{m.type}</span></td><td><b>{number(m.quantity)}</b></td><td className="muted-cell">{m.note||"—"}</td><td>{m.createdAt?new Date(m.createdAt).toLocaleString("en-IN"):"—"}</td></tr>)}</tbody></table>{!filtered.length&&<Empty icon={ArrowLeftRight} title="No stock movements found" text="Change the filters or record a new movement."/>}</div></>;
 }
 
-function SalesReport({report}) {
+function SalesReport({report,loading,error,onRetry}) {
  const rows=report?.sales||report?.items||report?.data?.sales||[];
  const totals=report?.totals||report?.data?.totals||{};
+ const [selectedMetric,setSelectedMetric]=useState(null);
+ const [selectedSale,setSelectedSale]=useState(null);
+ const openSale=sale=>{setSelectedSale(sale);setSelectedMetric(null)};
+ if(loading&&!report) return <div className="panel detail-loading" role="status">Loading sales report…</div>;
+ if(error&&!report) return <div className="panel detail-error" role="alert"><p>{error}</p><button type="button" className="secondary-btn" onClick={onRetry}>Retry</button></div>;
+ if(selectedSale) return <SaleDetails sale={selectedSale} onBack={()=>setSelectedSale(null)}/>;
+
  return <><div className="page-intro"><div><h2>Sales performance</h2><p>Review sales, GST and profit from recorded transactions.</p></div><span className="date-pill"><CalendarDays size={15}/> Current report</span></div>
- <div className="stats-grid report-stats"><StatCard label="Sales total" value={money(totals.totalSales??report?.totalSales??0)} sub="GST-inclusive sales" Icon={IndianRupee}/><StatCard label="Taxable amount" value={money(totals.taxableAmount??report?.taxableAmount??0)} sub="Before GST" Icon={ChartNoAxesCombined} tone="purple"/><StatCard label="GST collected" value={money(totals.totalGST??report?.totalGST??0)} sub="Total GST" Icon={ShieldCheck} tone="green"/><StatCard label="Profit" value={money(totals.totalProfit??report?.totalProfit??0)} sub="After cost of goods" Icon={TrendingUp} tone="orange"/></div>
- <div className="table-wrap"><div className="table-title"><h3>Sales details</h3><span>{rows.length} records</span></div><table><thead><tr><th>DATE</th><th>PRODUCT</th><th>QTY</th><th>TAXABLE</th><th>GST</th><th>PROFIT</th></tr></thead><tbody>{rows.map((r,i)=><tr key={r._id||i}><td>{r.date?new Date(r.date).toLocaleDateString("en-IN"):"—"}</td><td><b>{r.productName||r.product?.name||"Product"}</b></td><td>{number(r.quantity)}</td><td>{money(r.taxableAmount??r.taxable)}</td><td>{money(r.gstAmount??r.gst)}</td><td className="positive">{money(r.profit)}</td></tr>)}</tbody></table>{!rows.length&&<Empty icon={ChartNoAxesCombined} title="No sales data yet" text="Sales will appear here after you record sale movements."/>}</div></>;
+ {error&&<div className="panel detail-error sale-report-error" role="alert"><p>{error}</p><button type="button" className="secondary-btn" onClick={onRetry}>Retry</button></div>}
+ <div className="stats-grid report-stats">
+   <StatCard label="Sales total" value={money(totals.totalSales??report?.totalSales??0)} sub="GST-inclusive sales · view transactions" Icon={IndianRupee} isActive={selectedMetric==="sales"} onClick={()=>setSelectedMetric(selectedMetric==="sales"?null:"sales")}/>
+   <StatCard label="Taxable amount" value={money(totals.taxableAmount??report?.taxableAmount??0)} sub="Before GST · view breakdown" Icon={ChartNoAxesCombined} tone="purple" isActive={selectedMetric==="taxable"} onClick={()=>setSelectedMetric(selectedMetric==="taxable"?null:"taxable")}/>
+   <StatCard label="GST collected" value={money(totals.totalGST??report?.totalGST??0)} sub="View CGST, SGST and IGST" Icon={ShieldCheck} tone="green" isActive={selectedMetric==="gst"} onClick={()=>setSelectedMetric(selectedMetric==="gst"?null:"gst")}/>
+   <StatCard label="Profit" value={money(totals.totalProfit??report?.totalProfit??0)} sub="View revenue, costs and profit" Icon={TrendingUp} tone="orange" isActive={selectedMetric==="profit"} onClick={()=>setSelectedMetric(selectedMetric==="profit"?null:"profit")}/>
+ </div>
+ {selectedMetric&&<SalesMetricDetails metric={selectedMetric} rows={rows} onSelect={openSale}/>}
+ <div className="table-wrap"><div className="table-title"><h3>Sales details</h3><span>{rows.length} records · select a row for details</span></div><table><thead><tr><th>DATE</th><th>PRODUCT</th><th>QTY</th><th>UNIT PRICE</th><th>TAXABLE</th><th>GST</th><th>PROFIT</th></tr></thead><tbody>{rows.map((sale,index)=><tr key={sale._id||index} className="clickable-data-row" role="button" tabIndex={0} aria-label={`View sale details for ${sale.productName||sale.product?.name||"product"}`} onClick={()=>openSale(sale)} onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==="Enter"||event.key===" "){event.preventDefault();openSale(sale)}}}><td>{sale.date?new Date(sale.date).toLocaleDateString("en-IN"):"—"}</td><td><b>{sale.productName||sale.product?.name||"Product"}</b></td><td>{number(sale.quantity)}</td><td>{money(sale.unitPrice)}</td><td>{money(sale.taxableAmount??sale.taxable)}</td><td>{money(sale.gstAmount??sale.gst)}</td><td className="positive">{money(sale.profit)}</td></tr>)}</tbody></table>{!rows.length&&<Empty icon={ChartNoAxesCombined} title="No sales data yet" text="Sales will appear here after you record sale movements."/>}</div></>;
+}
+
+function SalesMetricDetails({metric,rows,onSelect}) {
+ const headings={
+   sales:["DATE","PRODUCT","QTY","TAXABLE","GST","SALES TOTAL"],
+   taxable:["DATE","PRODUCT","QTY","UNIT PRICE","TAXABLE"],
+   gst:["DATE","PRODUCT","GST RATE","CGST","SGST","IGST","GST TOTAL"],
+   profit:["DATE","PRODUCT","QTY","REVENUE EX GST","COST OF GOODS SOLD","PROFIT"]
+ };
+ const columns={
+   sales:row=>[row.date?new Date(row.date).toLocaleDateString("en-IN"):"—",row.productName||row.product?.name||"Product",number(row.quantity),money(row.taxableAmount),money(row.gstAmount),money((row.taxableAmount||0)+(row.gstAmount||0))],
+   taxable:row=>[row.date?new Date(row.date).toLocaleDateString("en-IN"):"—",row.productName||row.product?.name||"Product",number(row.quantity),money(row.unitPrice),money(row.taxableAmount)],
+   gst:row=>[row.date?new Date(row.date).toLocaleDateString("en-IN"):"—",row.productName||row.product?.name||"Product",row.gstRate==null?"—":`${number(row.gstRate)}%`,row.taxBreakdownAvailable?money(row.cgst):"Not recorded",row.taxBreakdownAvailable?money(row.sgst):"Not recorded",row.taxBreakdownAvailable?money(row.igst):"Not recorded",money(row.gstAmount)],
+   profit:row=>[row.date?new Date(row.date).toLocaleDateString("en-IN"):"—",row.productName||row.product?.name||"Product",number(row.quantity),money(row.taxableAmount),money(row.costOfGoodsSold),money(row.profit)]
+ };
+ const titles={sales:"Sales total breakdown",taxable:"Taxable amount by transaction",gst:"GST collected by component",profit:"Revenue and profit by transaction"};
+ return <section className="table-wrap metric-detail">
+   <div className="table-title"><h3>{titles[metric]}</h3><span>Choose a transaction to see full details</span></div>
+   <table><thead><tr>{headings[metric].map(heading=><th key={heading}>{heading}</th>)}</tr></thead>
+     <tbody>{rows.map((row,index)=><tr key={row._id||index} className="clickable-data-row" role="button" tabIndex={0} onClick={()=>onSelect(row)} onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==="Enter"||event.key===" "){event.preventDefault();onSelect(row)}}}>
+       {columns[metric](row).map((value,columnIndex)=><td key={`${row._id||index}-${columnIndex}`}>{value}</td>)}
+     </tr>)}</tbody>
+   </table>
+   {!rows.length&&<Empty icon={ChartNoAxesCombined} title="No transactions to show" text="There are no sales in this report."/>}
+ </section>;
+}
+
+function SaleDetails({sale,onBack}) {
+ const breakdownAvailable=sale.taxBreakdownAvailable;
+ return <section className="sale-detail">
+   <div className="page-intro">
+     <div><button type="button" className="text-btn detail-back" onClick={onBack}>← Back to Sales Report</button><h2>Sale details</h2><p>{sale.date?new Date(sale.date).toLocaleString("en-IN"):"Date unavailable"}</p></div>
+   </div>
+   <div className="invoice-info-grid">
+     <section className="panel invoice-info-card"><h3>Transaction</h3><b>{sale.productName||sale.product?.name||"Product"}</b><span>SKU: {sale.product?.sku||"—"}</span><span>Quantity sold: {number(sale.quantity)}</span>{sale.invoiceNumber&&<span>Invoice: {sale.invoiceNumber}</span>}</section>
+     <section className="panel invoice-info-card"><h3>Sale pricing</h3><b>Unit selling price: {money(sale.unitPrice)}{sale.priceIncludesTax?" (GST-inclusive)":" (GST-exclusive)"}</b><span>Taxable amount / revenue excluding GST: {money(sale.taxableAmount)}</span><span>GST rate: {sale.gstRate==null?"Not recorded":`${number(sale.gstRate)}%`}</span><span>Total GST: {money(sale.gstAmount)}</span></section>
+   </div>
+   <section className="panel sale-tax-breakdown"><h3>GST breakdown</h3>{breakdownAvailable?<div className="sale-detail-values"><span>CGST <b>{money(sale.cgst)}</b></span><span>SGST <b>{money(sale.sgst)}</b></span><span>IGST <b>{money(sale.igst)}</b></span></div>:<p className="muted">Tax component split was not recorded for this stock-movement sale; the stored total GST is shown above.</p>}</section>
+   <section className="panel sale-profit-breakdown"><h3>Cost and profit</h3><div className="sale-detail-values"><span>Revenue excluding GST <b>{money(sale.taxableAmount)}</b></span><span>Cost of goods sold <b>{money(sale.costOfGoodsSold)}</b></span><span>Profit <b>{money(sale.profit)}</b></span></div></section>
+ </section>;
 }
 
 function ProductModal({product,onClose,onSaved,notify}) {
@@ -407,6 +568,20 @@ function MovementModal({products,onClose,onSaved,notify}) {
 }
 
 function Invoices({invoices,onAdd,refresh,notify}) {
+  const [selectedInvoice,setSelectedInvoice]=useState(null);
+  const [loadingInvoice,setLoadingInvoice]=useState(false);
+  const openInvoice=async invoice=>{
+    setLoadingInvoice(true);
+    try {
+      const data=await request(`/invoices/${invoice._id}`);
+      setSelectedInvoice(unwrap(data,"invoice")||data.invoice||data);
+    } catch(error) {
+      notify(error.message);
+    } finally {
+      setLoadingInvoice(false);
+    }
+  };
+
   const exportCsv = () => {
     const header = ["Invoice","Date","Customer","Supply","Status","Taxable","GST","Grand total"];
     const rows = invoices.map(i => [
@@ -429,12 +604,13 @@ function Invoices({invoices,onAdd,refresh,notify}) {
   };
 
   const printInvoice = (invoice) => {
-    const win = window.open("", "_blank", "noopener,noreferrer");
+    const win = window.open("", "_blank");
     if (!win) { notify("Allow pop-ups to print or save an invoice"); return; }
+    win.opener = null;
     const rows = (invoice.items || []).map(item =>
-      `<tr><td>${item.name}<br><small>${item.sku}</small></td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${money(item.discount)}</td><td>${item.cgst ? money(item.cgst) : ""}</td><td>${item.sgst ? money(item.sgst) : ""}</td><td>${item.igst ? money(item.igst) : ""}</td><td><b>${money(item.lineTotal)}</b></td></tr>`
+      `<tr><td>${escapeHtml(item.name)}<br><small>${escapeHtml(item.sku)}</small></td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${item.gstRate}%</td><td>${money(item.taxable)}</td><td>${money(item.cgst)}</td><td>${money(item.sgst)}</td><td>${money(item.igst)}</td><td><b>${money(item.lineTotal)}</b></td></tr>`
     ).join("");
-    win.document.write(`<!doctype html><html><head><title>${invoice.invoiceNumber}</title><style>body{font-family:Arial,sans-serif;color:#172033;padding:32px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border-bottom:1px solid #ddd;padding:10px;text-align:left}h1{margin-bottom:4px}.muted{color:#667085}.totals{margin-left:auto;width:320px}.totals div{display:flex;justify-content:space-between;padding:5px 0}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print / Save as PDF</button><h1>StockSmart Invoice</h1><div class="muted">${invoice.invoiceNumber}</div><p><b>Bill to:</b> ${invoice.customer?.name || ""}<br>${invoice.customer?.address || ""}<br>${invoice.customer?.state || ""} ${invoice.customer?.gstin ? "| GSTIN "+invoice.customer.gstin : ""}</p><table><thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>CGST</th><th>SGST</th><th>IGST</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(invoice.subtotal)}</b></div><div><span>Discount</span><b>${money(invoice.discount)}</b></div><div><span>Taxable amount</span><b>${money(invoice.taxableAmount)}</b></div><div><span>GST</span><b>${money(invoice.gstAmount)}</b></div><div><span>Grand total</span><b>${money(invoice.grandTotal)}</b></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
+    win.document.write(`<!doctype html><html><head><title>${escapeHtml(invoice.invoiceNumber)}</title><style>body{font-family:Arial,sans-serif;color:#172033;padding:32px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border-bottom:1px solid #ddd;padding:10px;text-align:left}h1{margin-bottom:4px}.muted{color:#667085}.totals{margin-left:auto;width:320px}.totals div{display:flex;justify-content:space-between;padding:5px 0}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print Invoice</button><h1>StockSmart Invoice</h1><div class="muted">${escapeHtml(invoice.invoiceNumber)} · ${invoice.invoiceDate?new Date(invoice.invoiceDate).toLocaleDateString("en-IN"):"—"} · ${escapeHtml(invoice.status)}</div><p><b>Bill to:</b> ${escapeHtml(invoice.customer?.name)}<br>${escapeHtml(invoice.customer?.phone)}<br>${escapeHtml(invoice.customer?.address)}<br>${escapeHtml(invoice.customer?.gstin ? "GSTIN "+invoice.customer.gstin : "")}</p><p><b>Supply:</b> ${invoice.supplyType==="inter"?"Inter-state (IGST)":"Intra-state (CGST + SGST)"}<br><b>Place of supply:</b> ${escapeHtml(invoice.placeOfSupply)}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>GST rate</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(invoice.subtotal)}</b></div><div><span>Discount</span><b>${money(invoice.discount)}</b></div><div><span>Taxable amount</span><b>${money(invoice.taxableAmount)}</b></div><div><span>CGST</span><b>${money(invoice.cgstAmount)}</b></div><div><span>SGST</span><b>${money(invoice.sgstAmount)}</b></div><div><span>IGST</span><b>${money(invoice.igstAmount)}</b></div><div><span>Grand total</span><b>${money(invoice.grandTotal)}</b></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
     win.document.close();
   };
 
@@ -447,10 +623,73 @@ function Invoices({invoices,onAdd,refresh,notify}) {
     } catch(e) { notify(e.message); }
   };
 
+  if(loadingInvoice) return <div className="invoice-detail-loading" role="status">Loading invoice details…</div>;
+  if(selectedInvoice) return <InvoiceDetails invoice={selectedInvoice} onBack={()=>setSelectedInvoice(null)} onPrint={()=>printInvoice(selectedInvoice)}/>;
+
   return <>
     <div className="page-intro"><div><h2>GST invoices</h2><p>Create, review and print customer invoices.</p></div><div className="button-row"><button className="secondary-btn" onClick={exportCsv}><ChartNoAxesCombined size={15}/> Export CSV</button><button className="primary-btn" onClick={onAdd}><Plus size={17}/> Create invoice</button></div></div>
-    <div className="table-wrap"><table><thead><tr><th>INVOICE</th><th>CUSTOMER</th><th>DATE</th><th>SUPPLY</th><th>STATUS</th><th>TOTAL</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice._id}><td><b>{invoice.invoiceNumber}</b></td><td><b>{invoice.customer?.name}</b><small className="threshold">{invoice.customer?.phone||"No phone"}</small></td><td>{invoice.invoiceDate?new Date(invoice.invoiceDate).toLocaleDateString("en-IN"):"—"}</td><td>{invoice.supplyType==="inter"?"Inter-state":"Intra-state"}</td><td><span className={`status-badge ${invoice.status==="cancelled"?"danger":"good"}`}>{invoice.status}</span></td><td className="price">{money(invoice.grandTotal)}</td><td><div className="row-actions"><button title="Print or save PDF" onClick={()=>printInvoice(invoice)}><ChartNoAxesCombined size={15}/></button>{invoice.status!=="cancelled"&&<button title="Cancel invoice" onClick={()=>cancelInvoice(invoice)}><X size={15}/></button>}</div></td></tr>)}</tbody></table>{!invoices.length&&<Empty icon={ChartNoAxesCombined} title="No invoices yet" text="Create your first GST invoice."/>}</div>
+    <div className="table-wrap"><table><thead><tr><th>INVOICE</th><th>CUSTOMER</th><th>DATE</th><th>SUPPLY</th><th>STATUS</th><th>TOTAL</th><th></th></tr></thead><tbody>{invoices.map(invoice=><tr key={invoice._id} className="invoice-row" onClick={()=>openInvoice(invoice)}><td><button type="button" className="text-btn invoice-number-action" onClick={event=>{event.stopPropagation();openInvoice(invoice)}}>{invoice.invoiceNumber}</button></td><td><b>{invoice.customer?.name}</b><small className="threshold">{invoice.customer?.phone||"No phone"}</small></td><td>{invoice.invoiceDate?new Date(invoice.invoiceDate).toLocaleDateString("en-IN"):"—"}</td><td>{invoice.supplyType==="inter"?"Inter-state":"Intra-state"}</td><td><span className={`status-badge ${invoice.status==="cancelled"?"danger":"good"}`}>{invoice.status}</span></td><td className="price">{money(invoice.grandTotal)}</td><td><div className="row-actions"><button title="Print or save PDF" onClick={event=>{event.stopPropagation();printInvoice(invoice)}}><ChartNoAxesCombined size={15}/></button>{invoice.status!=="cancelled"&&<button title="Cancel invoice" onClick={event=>{event.stopPropagation();cancelInvoice(invoice)}}><X size={15}/></button>}</div></td></tr>)}</tbody></table>{!invoices.length&&<Empty icon={ChartNoAxesCombined} title="No invoices yet" text="Create your first GST invoice."/>}</div>
   </>;
+}
+
+function InvoiceDetails({invoice,onBack,onPrint}) {
+  const isInterState=invoice.supplyType==="inter";
+  return <section className="invoice-detail">
+    <div className="page-intro invoice-detail-heading">
+      <div>
+        <button type="button" className="text-btn invoice-back" onClick={onBack}>← Back to invoices</button>
+        <h2>Invoice details</h2>
+        <p>Review customer, supply and tax information.</p>
+      </div>
+      <button type="button" className="primary-btn" onClick={onPrint}><ChartNoAxesCombined size={15}/> Print Invoice</button>
+    </div>
+    <div className="invoice-summary panel">
+      <div><small>INVOICE NUMBER</small><b>{invoice.invoiceNumber}</b></div>
+      <div><small>DATE</small><b>{invoice.invoiceDate?new Date(invoice.invoiceDate).toLocaleDateString("en-IN"):"—"}</b></div>
+      <div><small>STATUS</small><span className={`status-badge ${invoice.status==="cancelled"?"danger":"good"}`}>{invoice.status}</span></div>
+    </div>
+    <div className="invoice-info-grid">
+      <section className="panel invoice-info-card">
+        <h3>Customer</h3>
+        <b>{invoice.customer?.name || "—"}</b>
+        <span>{invoice.customer?.phone || "No phone provided"}</span>
+        <span>{invoice.customer?.address || "No address provided"}</span>
+        <span>GSTIN: {invoice.customer?.gstin || "Not provided"}</span>
+      </section>
+      <section className="panel invoice-info-card">
+        <h3>Supply details</h3>
+        <b>{isInterState?"Inter-state (IGST)":"Intra-state (CGST + SGST)"}</b>
+        <span>Place of supply: {invoice.placeOfSupply || "—"}</span>
+      </section>
+    </div>
+    <div className="table-wrap invoice-detail-table">
+      <div className="table-title"><h3>Invoice items</h3><span>{invoice.items?.length || 0} items</span></div>
+      <table>
+        <thead><tr><th>PRODUCT</th><th>QTY</th><th>UNIT PRICE</th><th>GST RATE</th><th>TAXABLE</th><th>CGST</th><th>SGST</th><th>IGST</th><th>LINE TOTAL</th></tr></thead>
+        <tbody>{(invoice.items || []).map((item,index)=><tr key={`${item.product}-${index}`}>
+          <td><b>{item.name}</b><small className="threshold">{item.sku}</small></td>
+          <td>{number(item.quantity)}</td>
+          <td>{money(item.unitPrice)}</td>
+          <td>{number(item.gstRate)}%</td>
+          <td>{money(item.taxable)}</td>
+          <td>{money(item.cgst)}</td>
+          <td>{money(item.sgst)}</td>
+          <td>{money(item.igst)}</td>
+          <td><b>{money(item.lineTotal)}</b></td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <div className="invoice-totals panel">
+      <div><span>Subtotal</span><b>{money(invoice.subtotal)}</b></div>
+      <div><span>Discount</span><b>{money(invoice.discount)}</b></div>
+      <div><span>Taxable amount</span><b>{money(invoice.taxableAmount)}</b></div>
+      <div><span>CGST</span><b>{money(invoice.cgstAmount)}</b></div>
+      <div><span>SGST</span><b>{money(invoice.sgstAmount)}</b></div>
+      <div><span>IGST</span><b>{money(invoice.igstAmount)}</b></div>
+      <div className="grand-total"><span>Grand total</span><b>{money(invoice.grandTotal)}</b></div>
+    </div>
+    {invoice.note&&<section className="panel invoice-note"><h3>Note</h3><p>{invoice.note}</p></section>}
+  </section>;
 }
 
 function InvoiceModal({products,onClose,onSaved,notify}) {
@@ -458,12 +697,40 @@ function InvoiceModal({products,onClose,onSaved,notify}) {
   const [supplyType,setSupplyType]=useState("intra");
   const [placeOfSupply,setPlaceOfSupply]=useState("");
   const [note,setNote]=useState("");
-  const [items,setItems]=useState([{productId:products[0]?._id||products[0]?.id||"",quantity:1,unitPrice:products[0]?((Number(products[0].sellingPrice||0)/100).toFixed(2)):"",discount:"0"}]);
+  const [items,setItems]=useState([createInvoiceItem(products[0])]);
   const [loading,setLoading]=useState(false);
-  const updateItem=(index,key,value)=>setItems(items.map((item,i)=>i===index?{...item,[key]:value}:item));
+  const updateItem=(index,key,value)=>setItems(current=>current.map((item,i)=>i===index?{...item,[key]:value}:item));
+  const addItem=()=>setItems(current=>[...current,createInvoiceItem(products[0])]);
+  const changeProduct=(index,productId)=>{
+    const product=products.find(candidate=>(candidate._id||candidate.id)===productId);
+    setItems(current=>current.map((item,i)=>i===index?{
+      ...item,
+      productId,
+      ...(product&&{
+        unitPrice:(Number(product.sellingPrice||0)/100).toFixed(2),
+        gstRate:String(DEFAULT_GST_RATES[product.category]??0)
+      })
+    }:item));
+  };
   const submit=async e=>{
     e.preventDefault();
     if(!customer.name.trim()) return notify("Customer name is required");
+    const invoiceItems=[];
+    for(const item of items){
+      const quantity=Number(item.quantity);
+      const unitPriceRupees=Number(item.unitPrice);
+      const discountRupees=Number(item.discount);
+      const gstRate=Number(item.gstRate);
+      if(!Number.isSafeInteger(quantity)||quantity<=0) return notify("Quantity must be a positive whole number");
+      if(item.unitPrice===""||!Number.isFinite(unitPriceRupees)||unitPriceRupees<0) return notify("Unit price must be a valid non-negative amount");
+      if(item.discount===""||!Number.isFinite(discountRupees)||discountRupees<0) return notify("Discount must be a valid non-negative amount");
+      if(!Number.isSafeInteger(gstRate)||gstRate<0||gstRate>100) return notify("GST rate must be a whole percentage from 0 to 100");
+      const unitPrice=Math.round(unitPriceRupees*100);
+      const discount=Math.round(discountRupees*100);
+      if(!Number.isSafeInteger(unitPrice)||!Number.isSafeInteger(discount)) return notify("Price or discount is too large");
+      invoiceItems.push({productId:item.productId,quantity,unitPrice,discount,gstRate});
+    }
+
     setLoading(true);
     try{
       const body={
@@ -471,18 +738,60 @@ function InvoiceModal({products,onClose,onSaved,notify}) {
         supplyType,
         placeOfSupply:placeOfSupply||customer.state,
         note,
-        items:items.map(item=>({
-          productId:item.productId,
-          quantity:Number(item.quantity),
-          unitPrice:Math.round(Number(item.unitPrice||0)*100),
-          discount:Math.round(Number(item.discount||0)*100)
-        }))
+        items:invoiceItems
       };
       await request("/invoices",{method:"POST",body:JSON.stringify(body)});
       onSaved();
     }catch(err){notify(err.message)}finally{setLoading(false)}
   };
-  return <Modal title="Create GST invoice" subtitle="Stock is reduced when the invoice is issued" onClose={onClose}><form onSubmit={submit} className="modal-form invoice-form"><div className="form-two"><div><label>Customer name</label><input value={customer.name} onChange={e=>setCustomer({...customer,name:e.target.value})} required/></div><div><label>Phone</label><input value={customer.phone} onChange={e=>setCustomer({...customer,phone:e.target.value})}/></div></div><label>Customer address</label><input value={customer.address} onChange={e=>setCustomer({...customer,address:e.target.value})}/><div className="form-two"><div><label>State / place of supply</label><input value={customer.state} onChange={e=>{setCustomer({...customer,state:e.target.value});setPlaceOfSupply(e.target.value)}}/></div><div><label>Customer GSTIN</label><input value={customer.gstin} onChange={e=>setCustomer({...customer,gstin:e.target.value.toUpperCase()})} maxLength="15"/></div></div><div className="form-two"><div><label>Supply type</label><select value={supplyType} onChange={e=>setSupplyType(e.target.value)}><option value="intra">Intra-state (CGST + SGST)</option><option value="inter">Inter-state (IGST)</option></select></div><div><label>Place of supply</label><input value={placeOfSupply} onChange={e=>setPlaceOfSupply(e.target.value)}/></div></div><div className="invoice-items"><div className="invoice-items-head"><b>Invoice items</b><button type="button" className="text-btn" onClick={()=>setItems([...items,{productId:products[0]?._id||"",quantity:1,unitPrice:products[0]?((Number(products[0].sellingPrice||0)/100).toFixed(2)):"",discount:"0"}])}><Plus size={14}/> Add item</button></div>{items.map((item,index)=><div className="invoice-item" key={index}><select value={item.productId} onChange={e=>{const p=products.find(p=>(p._id||p.id)==e.target.value);updateItem(index,"productId",e.target.value);if(p)updateItem(index,"unitPrice",(Number(p.sellingPrice||0)/100).toFixed(2))}} required>{products.map(p=><option key={p._id||p.id} value={p._id||p.id}>{p.name} ({p.quantity} in stock)</option>)}</select><input type="number" min="1" value={item.quantity} onChange={e=>updateItem(index,"quantity",e.target.value)} aria-label="Quantity"/><input type="number" min="0" step="0.01" value={item.unitPrice} onChange={e=>updateItem(index,"unitPrice",e.target.value)} aria-label="Unit price"/><input type="number" min="0" step="0.01" value={item.discount} onChange={e=>updateItem(index,"discount",e.target.value)} aria-label="Discount"/>{items.length>1&&<button type="button" title="Remove item" onClick={()=>setItems(items.filter((_,i)=>i!==index))}><X size={15}/></button>}</div>)}</div><label>Note</label><textarea rows="2" value={note} onChange={e=>setNote(e.target.value)} /><div className="modal-actions"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={loading||!products.length}>{loading?"Creating…":"Create invoice"}</button></div></form></Modal>;
+  return <Modal title="Create GST invoice" subtitle="Stock is reduced when the invoice is issued" onClose={onClose}>
+    <form onSubmit={submit} className="modal-form invoice-form">
+      <div className="form-two">
+        <div><label htmlFor="invoice-customer-name">Customer name</label><input id="invoice-customer-name" value={customer.name} onChange={e=>setCustomer({...customer,name:e.target.value})} required/></div>
+        <div><label htmlFor="invoice-customer-phone">Phone</label><input id="invoice-customer-phone" value={customer.phone} onChange={e=>setCustomer({...customer,phone:e.target.value})}/></div>
+      </div>
+      <label htmlFor="invoice-customer-address">Customer address</label><input id="invoice-customer-address" value={customer.address} onChange={e=>setCustomer({...customer,address:e.target.value})}/>
+      <div className="form-two">
+        <div><label htmlFor="invoice-customer-state">State / place of supply</label><input id="invoice-customer-state" value={customer.state} onChange={e=>{setCustomer({...customer,state:e.target.value});setPlaceOfSupply(e.target.value)}}/></div>
+        <div><label htmlFor="invoice-customer-gstin">Customer GSTIN</label><input id="invoice-customer-gstin" value={customer.gstin} onChange={e=>setCustomer({...customer,gstin:e.target.value.toUpperCase()})} maxLength="15"/></div>
+      </div>
+      <div className="form-two">
+        <div><label htmlFor="invoice-supply-type">Supply type</label><select id="invoice-supply-type" value={supplyType} onChange={e=>setSupplyType(e.target.value)}><option value="intra">Intra-state (CGST + SGST)</option><option value="inter">Inter-state (IGST)</option></select></div>
+        <div><label htmlFor="invoice-place-of-supply">Place of supply</label><input id="invoice-place-of-supply" value={placeOfSupply} onChange={e=>setPlaceOfSupply(e.target.value)}/></div>
+      </div>
+      <div className="invoice-items">
+        <div className="invoice-items-head"><b>Invoice items</b><button type="button" className="text-btn" onClick={addItem}><Plus size={14}/> Add item</button></div>
+        <p className="invoice-pricing-hint">Unit prices are GST-exclusive; the selected GST rate is added to the taxable amount.</p>
+        {items.map((item,index)=><div className="invoice-item" key={index}>
+          <div className="invoice-field invoice-product-field">
+            <label htmlFor={`invoice-item-${index}-product`}>Product</label>
+            <select id={`invoice-item-${index}-product`} value={item.productId} onChange={e=>changeProduct(index,e.target.value)} required>
+              {products.map(product=><option key={product._id||product.id} value={product._id||product.id}>{product.name} ({product.quantity} in stock)</option>)}
+            </select>
+          </div>
+          <div className="invoice-field">
+            <label htmlFor={`invoice-item-${index}-quantity`}>Quantity</label>
+            <input id={`invoice-item-${index}-quantity`} type="number" min="1" step="1" value={item.quantity} onChange={e=>updateItem(index,"quantity",e.target.value)} required/>
+          </div>
+          <div className="invoice-field">
+            <label htmlFor={`invoice-item-${index}-unit-price`}>Unit Price (₹)</label>
+            <input id={`invoice-item-${index}-unit-price`} type="number" min="0" step="0.01" value={item.unitPrice} onChange={e=>updateItem(index,"unitPrice",e.target.value)} required/>
+          </div>
+          <div className="invoice-field">
+            <label htmlFor={`invoice-item-${index}-gst-rate`}>GST Rate (%)</label>
+            <input id={`invoice-item-${index}-gst-rate`} type="number" min="0" max="100" step="1" value={item.gstRate} onChange={e=>updateItem(index,"gstRate",e.target.value)} required/>
+          </div>
+          <div className="invoice-field">
+            <label htmlFor={`invoice-item-${index}-discount`}>Discount (₹)</label>
+            <input id={`invoice-item-${index}-discount`} type="number" min="0" step="0.01" value={item.discount} onChange={e=>updateItem(index,"discount",e.target.value)} required/>
+          </div>
+          {items.length>1&&<button type="button" className="invoice-remove-item" aria-label={`Remove invoice item ${index+1}`} onClick={()=>setItems(current=>current.filter((_,i)=>i!==index))}><X size={15}/></button>}
+        </div>)}
+      </div>
+      <label htmlFor="invoice-note">Note</label><textarea id="invoice-note" rows="2" value={note} onChange={e=>setNote(e.target.value)} />
+      <div className="modal-actions"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={loading||!products.length}>{loading?"Creating…":"Create invoice"}</button></div>
+    </form>
+  </Modal>;
 }
 
 function Modal({title,subtitle,onClose,children}) {return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="modal"><div className="modal-head"><div><h3>{title}</h3><p>{subtitle}</p></div><button onClick={onClose}><X size={19}/></button></div>{children}</div></div>}

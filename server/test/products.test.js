@@ -378,24 +378,128 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     assert.equal(stockIn.status, 201);
     assert.equal(stockIn.body.product.quantity, 5);
 
+    const secondProduct = await create(alice, {
+      name: 'Invoice Test Notebook',
+      sku: 'STA-0001-3',
+      category: 'Stationery',
+      sellingPrice: 50000,
+    });
+    assert.equal(secondProduct.status, 201);
+    const secondStockIn = await api(
+      'POST',
+      `/api/products/${secondProduct.body.product._id}/movements`,
+      { token: alice.token, body: { type: 'in', quantity: 10, unitCost: 100 } }
+    );
+    assert.equal(secondStockIn.status, 201);
+
     const invoice = await api('POST', '/api/invoices', {
       token: alice.token,
       body: {
         customer: { name: 'Test Customer', phone: '9999999999', state: 'Maharashtra' },
         supplyType: 'intra',
         placeOfSupply: 'Maharashtra',
-        items: [{ productId: ids.mouse, quantity: 2, unitPrice: 15000, discount: 500 }],
+        items: [
+          { productId: ids.mouse, quantity: 2, unitPrice: 15000, gstRate: 18 },
+          { productId: secondProduct.body.product._id, quantity: 1, unitPrice: 50000, gstRate: 18 },
+        ],
       },
     });
     assert.equal(invoice.status, 201);
     assert.equal(invoice.body.invoice.status, 'issued');
-    assert.equal(invoice.body.invoice.taxableAmount, 29500);
-    assert.equal(invoice.body.invoice.cgstAmount, 2655);
-    assert.equal(invoice.body.invoice.sgstAmount, 2655);
-    assert.equal(invoice.body.invoice.grandTotal, 34810);
+    assert.equal(invoice.body.invoice.items.length, 2);
+    assert.equal(invoice.body.invoice.items[1].gstRate, 18);
+    assert.equal(invoice.body.invoice.items[1].discount, 0);
+    assert.equal(invoice.body.invoice.items[1].lineTotal, 59000);
+    assert.equal(invoice.body.invoice.discount, 0);
+    assert.equal(invoice.body.invoice.taxableAmount, 80000);
+    assert.equal(invoice.body.invoice.cgstAmount, 7200);
+    assert.equal(invoice.body.invoice.sgstAmount, 7200);
+    assert.equal(invoice.body.invoice.grandTotal, 94400);
 
     const afterSale = await Product.findById(ids.mouse).lean();
     assert.equal(afterSale.quantity, 3);
+    const secondProductAfterSale = await Product.findById(secondProduct.body.product._id).lean();
+    assert.equal(secondProductAfterSale.quantity, 9);
+
+    const details = await api('GET', `/api/invoices/${invoice.body.invoice._id}`, {
+      token: alice.token,
+    });
+    assert.equal(details.status, 200);
+    assert.equal(details.body.invoice.invoiceNumber, invoice.body.invoice.invoiceNumber);
+    assert.equal(details.body.invoice.customer.phone, '9999999999');
+
+    const otherOwnerDetails = await api('GET', `/api/invoices/${invoice.body.invoice._id}`, {
+      token: bob.token,
+    });
+    assert.equal(otherOwnerDetails.status, 404);
+
+    const report = await api('GET', '/api/reports/sales', { token: alice.token });
+    assert.equal(report.status, 200);
+    assert.equal(report.body.report.sales.length, 2);
+    assert.equal(report.body.report.totals.taxableAmount, 80000);
+    assert.equal(report.body.report.totals.totalGST, 14400);
+    assert.equal(report.body.report.totals.totalSales, 94400);
+    const discountedSale = report.body.report.sales.find(
+      (sale) => sale.product._id === ids.mouse
+    );
+    assert.equal(discountedSale.taxableAmount, 30000);
+    assert.equal(discountedSale.cgst, 2700);
+    assert.equal(discountedSale.sgst, 2700);
+    assert.equal(discountedSale.taxBreakdownAvailable, true);
+    assert.equal(discountedSale.profit, 10000);
+    const undiscountedSale = report.body.report.sales.find(
+      (sale) => sale.product._id === secondProduct.body.product._id
+    );
+    assert.equal(undiscountedSale.taxableAmount, 50000);
+    assert.equal(undiscountedSale.gstAmount, 9000);
+    assert.equal(undiscountedSale.profit, 40000);
+
+    const explicitDiscount = await api('POST', '/api/invoices', {
+      token: alice.token,
+      body: {
+        customer: { name: 'Discount Test Customer' },
+        supplyType: 'intra',
+        items: [{ productId: ids.mouse, quantity: 1, unitPrice: 15000, discount: 500, gstRate: 18 }],
+      },
+    });
+    assert.equal(explicitDiscount.status, 201);
+    assert.equal(explicitDiscount.body.invoice.items[0].discount, 500);
+    assert.equal(explicitDiscount.body.invoice.items[0].taxable, 14500);
+    assert.equal(explicitDiscount.body.invoice.items[0].lineTotal, 17110);
+
+    const otherOwnerReport = await api('GET', '/api/reports/sales', { token: bob.token });
+    assert.equal(otherOwnerReport.body.report.sales.length, 0);
+
+    const movements = await api(
+      'GET',
+      `/api/movements?productId=${ids.mouse}`,
+      { token: alice.token }
+    );
+    assert.equal(movements.status, 200);
+    assert.deepEqual(
+      movements.body.movements.map((movement) => movement.type).sort(),
+      ['in', 'sale', 'sale']
+    );
+    const otherOwnerMovements = await api(
+      'GET',
+      `/api/movements?productId=${ids.mouse}`,
+      { token: bob.token }
+    );
+    assert.equal(otherOwnerMovements.body.count, 0);
+    assert.equal(
+      (await api('GET', '/api/movements?productId=not-an-id', { token: alice.token })).status,
+      400
+    );
+
+    const invalidRate = await api('POST', '/api/invoices', {
+      token: alice.token,
+      body: {
+        customer: { name: 'Test Customer' },
+        supplyType: 'intra',
+        items: [{ productId: ids.mouse, quantity: 1, unitPrice: 10000, gstRate: 101 }],
+      },
+    });
+    assert.equal(invalidRate.status, 400);
 
     const tooMuch = await api('POST', '/api/invoices', {
       token: alice.token,
@@ -407,6 +511,13 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     });
     assert.equal(tooMuch.status, 400);
 
+    const cancelledDiscountInvoice = await api(
+      'POST',
+      `/api/invoices/${explicitDiscount.body.invoice._id}/cancel`,
+      { token: alice.token, body: {} }
+    );
+    assert.equal(cancelledDiscountInvoice.status, 200);
+
     const cancelled = await api('POST', `/api/invoices/${invoice.body.invoice._id}/cancel`, {
       token: alice.token,
       body: {},
@@ -416,6 +527,13 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
 
     const afterCancel = await Product.findById(ids.mouse).lean();
     assert.equal(afterCancel.quantity, 5);
+    const secondProductAfterCancel = await Product.findById(secondProduct.body.product._id).lean();
+    assert.equal(secondProductAfterCancel.quantity, 10);
+    const reportAfterCancellation = await api('GET', '/api/reports/sales', {
+      token: alice.token,
+    });
+    assert.equal(reportAfterCancellation.body.report.sales.length, 0);
+    assert.equal(reportAfterCancellation.body.report.totals.totalSales, 0);
   });
 
   it('Phase 1 still works: login and /api/auth/me', async () => {
