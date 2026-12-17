@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { request, unwrap } from "./api";
 import { completeSkuCheckDigit } from "./sku";
+import { getDashboardDestination } from "./dashboardNavigation";
 
 const money = (paise=0) => new Intl.NumberFormat("en-IN", {
   style:"currency",
@@ -300,7 +301,7 @@ const [showNotifications, setShowNotifications] = useState(false);
 </header>
 
       <div className="content">
-        {page==="Dashboard" && <Dashboard stats={displayStats} products={products} movements={movements} lowCount={lowCount} setPage={setPage} refresh={loadAll} busy={busy}/>}
+        {page==="Dashboard" && <Dashboard stats={displayStats} products={products} movements={movements} lowCount={lowCount} setPage={setPage} setLowOnly={setLowOnly} refresh={loadAll} busy={busy}/>}
         {page==="Products" && <Products products={filtered} allCount={products.length} search={search} setSearch={setSearch} category={category} setCategory={setCategory} lowOnly={lowOnly} setLowOnly={setLowOnly} onAdd={()=>{setEditing(null);setModal("product")}} onEdit={p=>{setEditing(p);setModal("product")}} onDelete={async p=>{if(!confirm(`Delete ${p.name}?`))return;try{await request(`/products/${p._id||p.id}`,{method:"DELETE"});notify("Product deleted");loadAll()}catch(e){notify(e.message)}}} />}
         {page==="Stock movements" && <Movements movements={movements} products={products} onAdd={()=>setModal("movement")} refresh={loadAll}/>}
         {page==="Sales report" && <SalesReport report={report} />}
@@ -330,14 +331,20 @@ function AuthScreen({mode,setMode,onSuccess,notify}) {
   <label>Email address</label><input type="email" name="email" placeholder="you@example.com" value={form.email} onChange={change} required/>  <label>Password</label><input type="password" name="password" placeholder="Minimum 8 characters" value={form.password} onChange={change} required minLength="8" maxLength="72"/><button className="primary-btn full" disabled={loading}>{loading?"Please wait…":mode==="login"?"Sign in":"Create account"} <span>→</span></button><div className="auth-switch">{mode==="login"?"New to StockSmart?":"Already have an account?"} <button type="button" onClick={()=>setMode(mode==="login"?"register":"login")}>{mode==="login"?"Create account":"Sign in"}</button></div><div className="secure-note"><ShieldCheck size={14}/> Secure access to your inventory</div></form></div></div>;
 }
 
-function StatCard({label,value,sub,Icon,tone="blue"}) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><div className={`stat-icon ${tone}`}><Icon size={18}/></div></div><div className="stat-value">{value}</div><div className="stat-sub">{sub}</div></div>; }
+function StatCard({label,value,sub,Icon,tone="blue",onClick}) { const content=<><span className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={18}/></span></span><span className="stat-value">{value}</span><span className="stat-sub">{sub}</span></>; return onClick?<button type="button" className="stat-card stat-card-action" onClick={onClick}>{content}</button>:<div className="stat-card">{content}</div>; }
 
-function Dashboard({stats,products,movements,lowCount,setPage,refresh,busy}) {
+function Dashboard({stats,products,movements,lowCount,setPage,setLowOnly,refresh,busy}) {
   const low=products.filter(p=>Number(p.quantity||0)<Number(p.lowStockThreshold||0)).slice(0,5);
   const recent=movements.slice(0,5);
+  const navigate=(card)=>{
+    const destination=getDashboardDestination(card);
+    if(!destination) return;
+    if(destination.lowOnly!==undefined) setLowOnly(destination.lowOnly);
+    setPage(destination.page);
+  };
   return <><div className="welcome-row"><div><h2>Good {new Date().getHours()<12?"morning":new Date().getHours()<17?"afternoon":"evening"} 👋</h2><p>Here's what's happening with your inventory today.</p></div><button className="secondary-btn" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
-  <div className="stats-grid"><StatCard label="Total products" value={number(stats.totalProducts)} sub="Products in your catalogue" Icon={Package}/><StatCard label="Units in stock" value={number(stats.totalUnits)} sub="Across all products" Icon={Boxes} tone="purple"/><StatCard label="Stock value" value={money(stats.stockValue)} sub="At weighted average cost" Icon={IndianRupee} tone="green"/><StatCard label="Total profit" value={money(stats.totalProfit)} sub="From recorded sales" Icon={TrendingUp} tone="orange"/></div>
-  <div className="stats-strip"><div><span className="strip-icon warning"><AlertTriangle size={17}/></span><div><b>{number(stats.lowStockCount)}</b><small>Low stock items</small></div></div><div><span className="strip-icon green"><ArrowUpFromLine size={17}/></span><div><b>{number(stats.unitsSoldLast7Days)}</b><small>Units sold in last 7 days</small></div></div><button onClick={()=>setPage("Products")}>View inventory <span>→</span></button></div>
+  <div className="stats-grid"><StatCard label="Total products" value={number(stats.totalProducts)} sub="Products in your catalogue" Icon={Package} onClick={()=>navigate("totalProducts")}/><StatCard label="Units in stock" value={number(stats.totalUnits)} sub="Across all products" Icon={Boxes} tone="purple" onClick={()=>navigate("unitsInStock")}/><StatCard label="Stock value" value={money(stats.stockValue)} sub="At weighted average cost" Icon={IndianRupee} tone="green" onClick={()=>navigate("stockValue")}/><StatCard label="Total profit" value={money(stats.totalProfit)} sub="From recorded sales" Icon={TrendingUp} tone="orange" onClick={()=>navigate("totalProfit")}/></div>
+  <div className="stats-strip"><button type="button" className="stats-strip-card" onClick={()=>navigate("lowStockItems")}><span className="strip-icon warning"><AlertTriangle size={17}/></span><span className="stats-strip-content"><b>{number(stats.lowStockCount)}</b><small>Low stock items</small></span></button><button type="button" className="stats-strip-card" onClick={()=>navigate("unitsSoldLast7Days")}><span className="strip-icon green"><ArrowUpFromLine size={17}/></span><span className="stats-strip-content"><b>{number(stats.unitsSoldLast7Days)}</b><small>Units sold in last 7 days</small></span></button><button onClick={()=>setPage("Products")}>View inventory <span>→</span></button></div>
   <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><h3>Low stock alerts</h3><p>Products that may need a restock</p></div><button className="text-btn" onClick={()=>setPage("Products")}>View all →</button></div>{low.length?low.map(p=><div className="product-alert" key={p._id||p.id}><div className="product-avatar">{(p.name||"P").slice(0,1).toUpperCase()}</div><div className="alert-name"><b>{p.name}</b><small>{p.sku}</small></div><div className="alert-qty"><b>{number(p.quantity)}</b><small>Threshold: {p.lowStockThreshold}</small></div><span className="status-badge danger">Low stock</span></div>):<Empty icon={ShieldCheck} title="Stock levels look good" text="No products are currently below their low-stock threshold."/>}</section>
   <section className="panel"><div className="panel-heading"><div><h3>Recent activity</h3><p>Your latest stock movements</p></div><button className="text-btn" onClick={()=>setPage("Stock movements")}>See all →</button></div>{recent.length?recent.map((m,i)=><div className="activity-row" key={m._id||m.id||i}><div className={`activity-icon ${m.type==="sale"?"sale":m.type==="in"?"stockin":"adjust"}`}>{m.type==="sale"?<ArrowUpFromLine size={16}/>:m.type==="in"?<ArrowDownToLine size={16}/>:<RefreshCw size={16}/>}</div><div className="activity-text"><b>{m.product?.name||m.productName||"Stock movement"}</b><small>{m.type||"movement"} · {m.note||"No note"}</small></div><strong className={m.type==="sale"?"negative":"positive"}>{m.type==="sale"?"−":"+"}{number(m.quantity)}</strong></div>):<Empty icon={ArrowLeftRight} title="No activity yet" text="Stock movements will appear here."/>}</section></div></>;
 }
