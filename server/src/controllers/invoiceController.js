@@ -27,6 +27,21 @@ function validateCustomer(customer) {
     return 'Customer name is required';
   }
   if (customer.name.trim().length > 150) return 'Customer name must be at most 150 characters';
+  if (customer.phone !== undefined && customer.phone !== '') {
+    if (typeof customer.phone !== 'string' || !/^[6-9]\d{9}$/.test(customer.phone.trim())) {
+      return 'Customer phone must be a valid 10-digit Indian mobile number';
+    }
+  }
+  if (customer.gstin !== undefined && customer.gstin !== '') {
+    if (typeof customer.gstin !== 'string' ||
+      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(customer.gstin.trim().toUpperCase())) {
+      return 'Customer GSTIN must use a valid Indian GSTIN format';
+    }
+  }
+  if (customer.state !== undefined && customer.state !== '' &&
+    (typeof customer.state !== 'string' || customer.state.trim().length > 100)) {
+    return 'Customer state must be text with at most 100 characters';
+  }
   return null;
 }
 
@@ -52,12 +67,31 @@ const createInvoice = asyncHandler(async (req, res) => {
   if (!['intra', 'inter'].includes(body.supplyType)) {
     throw new AppError('Supply type must be intra or inter', 400);
   }
+  const idempotencyKey =
+    (typeof req.get('Idempotency-Key') === 'string' && req.get('Idempotency-Key').trim()) ||
+    (typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()) ||
+    null;
+  if (idempotencyKey && idempotencyKey.length > 200) {
+    throw new AppError('Idempotency key must be at most 200 characters', 400);
+  }
 
   const session = await mongoose.startSession();
   let invoice;
+  let replayed = false;
 
   try {
     await session.withTransaction(async () => {
+      if (idempotencyKey) {
+        const existing = await Invoice.findOne({
+          owner: req.user._id,
+          idempotencyKey,
+        }).session(session);
+        if (existing) {
+          invoice = existing;
+          replayed = true;
+          return;
+        }
+      }
       const invoiceItems = [];
       const movementItems = [];
 
@@ -84,6 +118,7 @@ const createInvoice = asyncHandler(async (req, res) => {
         const product = await Product.findOne({
           _id: item.productId,
           owner: req.user._id,
+          archived: { $ne: true },
         }).session(session);
         if (!product) throw new AppError('Product not found', 404);
         if (item.quantity > product.quantity) {
@@ -178,7 +213,16 @@ const createInvoice = asyncHandler(async (req, res) => {
         [
           {
             owner: req.user._id,
+            idempotencyKey: idempotencyKey || undefined,
             invoiceNumber,
+            seller: {
+              name: typeof req.user.name === 'string' ? req.user.name.trim() : '',
+              shopName: typeof req.user.shopName === 'string' ? req.user.shopName.trim() : '',
+              address: '',
+              state: '',
+              gstin: '',
+              phone: '',
+            },
             customer: {
               name: body.customer.name.trim(),
               phone: typeof body.customer.phone === 'string' ? body.customer.phone.trim() : '',
@@ -233,7 +277,7 @@ const createInvoice = asyncHandler(async (req, res) => {
     await session.endSession();
   }
 
-  res.status(201).json({
+  res.status(replayed ? 200 : 201).json({
     success: true,
     invoice,
   });
@@ -291,6 +335,7 @@ const cancelInvoice = asyncHandler(async (req, res) => {
           owner: req.user._id,
         }).session(session);
         if (!product) continue;
+        if (product.archived) continue;
         product.quantity += Math.abs(sale.quantity);
         product.stockValue += sale.costRemoved || 0;
         await product.save({ session });

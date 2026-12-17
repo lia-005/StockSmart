@@ -13,6 +13,16 @@ const GST_RATES = {
   Other: 5,
 };
 
+const isValidDateKey = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+};
+const istStart = (value) => new Date(`${value}T00:00:00.000+05:30`);
+
 const roundHalfUp = (value) => Math.floor(value + 0.5);
 
 const rupeesToPaise = (value) =>
@@ -119,14 +129,11 @@ const createMovement = asyncHandler(async (req, res) => {
                 (product.stockValue * soldQuantity) / product.quantity
               );
 
-        const grossAmount = product.sellingPrice * soldQuantity;
+        const taxable = product.sellingPrice * soldQuantity;
         const gstRate = GST_RATES[product.category];
-
-        const taxable = roundHalfUp(
-          (grossAmount * 100) / (100 + gstRate)
-        );
-
-        const gst = grossAmount - taxable;
+        const gst = roundHalfUp((taxable * gstRate) / 100);
+        const cgst = roundHalfUp((taxable * gstRate) / 200);
+        const sgst = gst - cgst;
 
         product.quantity -= soldQuantity;
         product.stockValue -= costRemoved;
@@ -136,6 +143,9 @@ const createMovement = asyncHandler(async (req, res) => {
         movementData.gstRate = gstRate;
         movementData.taxable = taxable;
         movementData.gst = gst;
+        movementData.cgst = cgst;
+        movementData.sgst = sgst;
+        movementData.igst = 0;
         movementData.costRemoved = costRemoved;
         movementData.profit = taxable - costRemoved;
       }
@@ -230,25 +240,46 @@ const getMovements = asyncHandler(async (req, res) => {
   if (req.query.from || req.query.to) {
     filter.createdAt = {};
     if (req.query.from) {
-      const from = new Date(req.query.from);
-      if (Number.isNaN(from.getTime())) throw new AppError('Invalid from date', 400);
-      filter.createdAt.$gte = from;
+      if (!isValidDateKey(req.query.from)) {
+        throw new AppError('from must use YYYY-MM-DD format', 400);
+      }
+      const start = istStart(req.query.from);
+      if (Number.isNaN(start.getTime())) {
+        throw new AppError('Invalid from date', 400);
+      }
+      filter.createdAt.$gte = start;
     }
     if (req.query.to) {
-      const to = new Date(req.query.to);
-      if (Number.isNaN(to.getTime())) throw new AppError('Invalid to date', 400);
-      filter.createdAt.$lt = new Date(to.getTime() + 24 * 60 * 60 * 1000);
+      if (!isValidDateKey(req.query.to)) {
+        throw new AppError('to must use YYYY-MM-DD format', 400);
+      }
+      const endStart = istStart(req.query.to);
+      if (Number.isNaN(endStart.getTime())) {
+        throw new AppError('Invalid to date', 400);
+      }
+      filter.createdAt.$lt = new Date(endStart.getTime() + 24 * 60 * 60 * 1000);
     }
   }
 
-  const movements = await Movement.find(filter)
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+  const sortDirection = req.query.sort === 'asc' ? 1 : -1;
+  const [movements, total] = await Promise.all([
+    Movement.find(filter)
     .populate('product', 'name sku category')
-    .sort({ createdAt: -1 })
-    .limit(200);
+    .sort({ createdAt: sortDirection, _id: sortDirection })
+    .skip((page - 1) * limit)
+    .limit(limit),
+    Movement.countDocuments(filter),
+  ]);
 
   res.json({
     success: true,
     count: movements.length,
+    total,
+    page,
+    limit,
+    pages: Math.ceil(total / limit),
     movements,
   });
 });

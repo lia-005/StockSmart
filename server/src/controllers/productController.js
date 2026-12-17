@@ -38,7 +38,7 @@ const createProduct = asyncHandler(async (req, res) => {
 const listProducts = asyncHandler(async (req, res) => {
   const { search, category, lowStock } = req.query;
   const errors = {};
-  const filter = { owner: req.user._id }; // always scoped to the logged-in owner
+  const filter = { owner: req.user._id, archived: { $ne: true } }; // always scoped to logged-in owner
 
   // Empty values (e.g. an "All" dropdown sending category=) simply mean "no filter".
   if (search !== undefined && search !== '') {
@@ -96,7 +96,7 @@ const updateProduct = asyncHandler(async (req, res) => {
   res.json({ success: true, product });
 });
 
-// DELETE /api/products/:id   (also deletes the product's movements, all-or-nothing)
+// DELETE /api/products/:id (archives the product while preserving movements and invoices)
 const deleteProduct = asyncHandler(async (req, res) => {
   const { id } = req.params;
   if (!isValidObjectId(id)) {
@@ -104,21 +104,31 @@ const deleteProduct = asyncHandler(async (req, res) => {
   }
 
   const session = await mongoose.startSession();
-  let deletedMovements = null; // stays null if the product was not found
+  let archivedProduct = null;
   try {
     await session.withTransaction(async () => {
-      deletedMovements = null; // withTransaction may re-run this function after a transient error
-      const product = await Product.findOneAndDelete({ _id: id, owner: req.user._id }, { session });
+      const product = await Product.findOne({
+        _id: id,
+        owner: req.user._id,
+        archived: { $ne: true },
+      }).session(session);
       if (!product) return;
-      const result = await Movement.deleteMany({ product: product._id, owner: req.user._id }, { session });
-      deletedMovements = result.deletedCount;
+      product.archived = true;
+      product.archivedAt = new Date();
+      product.sku = `ARCH-${String(product._id).slice(-8)}-${product.sku}`.slice(0, 150);
+      await product.save({ session });
+      archivedProduct = product;
     });
   } finally {
     await session.endSession();
   }
 
-  if (deletedMovements === null) throw new AppError('Product not found', 404);
-  res.json({ success: true, message: 'Product deleted', deletedMovements });
+  if (!archivedProduct) throw new AppError('Product not found', 404);
+  res.json({
+    success: true,
+    message: 'Product archived. Historical invoices and stock movements are preserved.',
+    archived: true,
+  });
 });
 
 module.exports = { createProduct, listProducts, getProduct, updateProduct, deleteProduct };

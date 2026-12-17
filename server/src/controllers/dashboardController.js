@@ -35,6 +35,23 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     Movement.aggregate([
       { $match: { owner, type: 'sale' } },
       {
+        $lookup: {
+          from: 'invoices',
+          localField: 'invoice',
+          foreignField: '_id',
+          as: 'invoiceDetails',
+        },
+      },
+      {
+        $match: {
+          $or: [
+            { invoice: { $exists: false } },
+            { invoice: null },
+            { 'invoiceDetails.status': { $ne: 'cancelled' } },
+          ],
+        },
+      },
+      {
         $group: {
           _id: null,
           totalProfit: { $sum: '$profit' },
@@ -48,6 +65,23 @@ const getDashboardStats = asyncHandler(async (req, res) => {
           owner,
           type: 'sale',
           createdAt: { $gte: sevenDaysAgo },
+        },
+      },
+      {
+        $lookup: {
+          from: 'invoices',
+          localField: 'invoice',
+          foreignField: '_id',
+          as: 'invoiceDetails',
+        },
+      },
+      {
+        $match: {
+          $or: [
+            { invoice: { $exists: false } },
+            { invoice: null },
+            { 'invoiceDetails.status': { $ne: 'cancelled' } },
+          ],
         },
       },
       {

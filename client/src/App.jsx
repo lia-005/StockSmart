@@ -91,6 +91,8 @@ const [showNotifications, setShowNotifications] = useState(false);
   const [report, setReport] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState("");
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState("");
   const [invoices, setInvoices] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -110,6 +112,8 @@ const [showNotifications, setShowNotifications] = useState(false);
   const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 3200); };
   const loadAll = async () => {
     setBusy(true);
+    setStatsLoading(true);
+    setStatsError("");
     try {
       const [p, s, m] = await Promise.all([
         request("/products"), request("/dashboard/stats"), request("/movements").catch(() => ({ data: [] }))
@@ -120,15 +124,15 @@ const [showNotifications, setShowNotifications] = useState(false);
     } catch (e) {
       // Load each screen independently so one optional endpoint does not block the app.
       try { const p = await request("/products"); setProducts(getList(p, "products")); } catch {}
-      try { const s = await request("/dashboard/stats"); setStats(unwrap(s, "stats") || s); } catch {}
+      try { const s = await request("/dashboard/stats"); setStats(unwrap(s, "stats") || s); } catch (error) { setStatsError(error.message); }
       notify(e.message);
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setStatsLoading(false); }
   };
-  const loadSalesReport = async () => {
+  const loadSalesReport = async (query = "") => {
     setReportLoading(true);
     setReportError("");
     try {
-      const data = await request("/reports/sales");
+      const data = await request(`/reports/sales${query}`);
       setReport(unwrap(data, "report") || data);
     } catch (error) {
       setReportError(error.message);
@@ -151,6 +155,21 @@ const [showNotifications, setShowNotifications] = useState(false);
     loadAll();
   }, [token]);
   useEffect(() => {
+    const handleUnauthorized = () => {
+      setToken(null);
+      setUser(null);
+      setProducts([]);
+      setMovements([]);
+      setStats({});
+      setReport(null);
+      setInvoices([]);
+      setModal("");
+      setPage("Dashboard");
+    };
+    window.addEventListener("stocksmart:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("stocksmart:unauthorized", handleUnauthorized);
+  }, []);
+  useEffect(() => {
     if (page !== "Sales report" || !token) return;
     loadSalesReport();
   }, [page, token]);
@@ -164,7 +183,9 @@ const [showNotifications, setShowNotifications] = useState(false);
   const logout = () => {
     localStorage.removeItem("stocksmart_token"); setToken(null); setUser(null);
     setProducts([]); setMovements([]); setStats({}); setReport(null); setInvoices([]);
-    setReportError("");
+    setReportError(""); setSearch(""); setCategory("All"); setLowOnly(false);
+    setModal(""); setEditing(null); setShowProfile(false); setShowCalendar(false);
+    setShowNotifications(false); setMobileNav(false); setPage("Dashboard");
   };
   if (!token) return <AuthScreen mode={authMode} setMode={setAuthMode} onSuccess={(t,u) => {
     localStorage.setItem("stocksmart_token", t); setToken(t); setUser(u);
@@ -187,7 +208,7 @@ const [showNotifications, setShowNotifications] = useState(false);
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
-      <div className="brand"><div className="brand-icon"><Boxes size={21}/></div><div><b>StockSmart</b><small>INVENTORY MANAGEMENT</small></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X/></button></div>
+      <div className="brand"><div className="brand-icon"><Boxes size={21}/></div><div><b>StockSmart</b><small>INVENTORY MANAGEMENT</small></div>      <button className="mobile-close" type="button" aria-label="Close navigation" onClick={()=>setMobileNav(false)}><X/></button></div>
       <div className="workspace"><div className="store-icon"><Store size={17}/></div><div><b>{user?.shopName || "My Store"}</b><small>Workspace</small></div><ChevronDown size={15}/></div>
       <div className="nav-label">WORKSPACE</div>
       <nav>{nav.map(([label,Icon])=><button key={label} className={`nav-link ${page===label?"active":""}`} onClick={()=>{setPage(label);setMobileNav(false)}}><Icon size={18}/><span>{label}</span>{label==="Products" && <span className="nav-count">{products.length}</span>}</button>)}</nav>
@@ -198,7 +219,7 @@ const [showNotifications, setShowNotifications] = useState(false);
   
 <header className="topbar">
   <div className="top-left">
-    <button className="menu-btn" onClick={() => setMobileNav(true)}>
+    <button className="menu-btn" type="button" aria-label="Open navigation" onClick={() => setMobileNav(true)}>
       <Menu />
     </button>
     <div>
@@ -326,8 +347,8 @@ const [showNotifications, setShowNotifications] = useState(false);
 </header>
 
       <div className="content">
-        {page==="Dashboard" && <Dashboard stats={displayStats} products={products} movements={movements} lowCount={lowCount} setPage={setPage} setLowOnly={setLowOnly} refresh={loadAll} busy={busy}/>}
-        {page==="Products" && <Products products={filtered} allCount={products.length} search={search} setSearch={setSearch} category={category} setCategory={setCategory} lowOnly={lowOnly} setLowOnly={setLowOnly} onAdd={()=>{setEditing(null);setModal("product")}} onEdit={p=>{setEditing(p);setModal("product")}} onDelete={async p=>{if(!confirm(`Delete ${p.name}?`))return false;try{await request(`/products/${p._id||p.id}`,{method:"DELETE"});notify("Product deleted");await loadAll();return true}catch(e){notify(e.message);return false}}} />}
+        {page==="Dashboard" && <Dashboard stats={displayStats} products={products} movements={movements} lowCount={lowCount} setPage={setPage} setLowOnly={setLowOnly} refresh={loadAll} busy={busy} loading={statsLoading} error={statsError}/>}
+        {page==="Products" && <Products products={filtered} allCount={products.length} search={search} setSearch={setSearch} category={category} setCategory={setCategory} lowOnly={lowOnly} setLowOnly={setLowOnly} onAdd={()=>{setEditing(null);setModal("product")}} onEdit={p=>{setEditing(p);setModal("product")}} onDelete={async p=>{if(!confirm(`Archive ${p.name}? Historical sales, invoices and movement records will be preserved. The product will no longer appear in active inventory.`))return false;try{await request(`/products/${p._id||p.id}`,{method:"DELETE"});notify("Product archived; history preserved");await loadAll();return true}catch(e){notify(e.message);return false}}} />}
         {page==="Stock movements" && <Movements movements={movements} products={products} onAdd={()=>setModal("movement")} refresh={loadAll}/>}
         {page==="Sales report" && <SalesReport report={report} loading={reportLoading} error={reportError} onRetry={loadSalesReport}/>}
         {page==="Invoices" && <Invoices invoices={invoices} onAdd={()=>setModal("invoice")} refresh={async()=>{try{const d=await request("/invoices");setInvoices(getList(d,"invoices"))}catch(e){notify(e.message)}}} notify={notify}/>}
@@ -358,7 +379,7 @@ function AuthScreen({mode,setMode,onSuccess,notify}) {
 
 function StatCard({label,value,sub,Icon,tone="blue",onClick,isActive}) { const content=<><span className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={18}/></span></span><span className="stat-value">{value}</span><span className="stat-sub">{sub}</span></>; return onClick?<button type="button" className={`stat-card stat-card-action ${isActive?"active":""}`} aria-pressed={isActive===undefined?undefined:Boolean(isActive)} onClick={onClick}>{content}</button>:<div className="stat-card">{content}</div>; }
 
-function Dashboard({stats,products,movements,lowCount,setPage,setLowOnly,refresh,busy}) {
+function Dashboard({stats,products,movements,lowCount,setPage,setLowOnly,refresh,busy,loading,error}) {
   const low=products.filter(p=>Number(p.quantity||0)<Number(p.lowStockThreshold||0)).slice(0,5);
   const recent=movements.slice(0,5);
   const navigate=(card)=>{
@@ -368,7 +389,9 @@ function Dashboard({stats,products,movements,lowCount,setPage,setLowOnly,refresh
     setPage(destination.page);
   };
   return <><div className="welcome-row"><div><h2>Good {new Date().getHours()<12?"morning":new Date().getHours()<17?"afternoon":"evening"} 👋</h2><p>Here's what's happening with your inventory today.</p></div><button className="secondary-btn" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
-  <div className="stats-grid"><StatCard label="Total products" value={number(stats.totalProducts)} sub="Products in your catalogue" Icon={Package} onClick={()=>navigate("totalProducts")}/><StatCard label="Units in stock" value={number(stats.totalUnits)} sub="Across all products" Icon={Boxes} tone="purple" onClick={()=>navigate("unitsInStock")}/><StatCard label="Stock value" value={money(stats.stockValue)} sub="At weighted average cost" Icon={IndianRupee} tone="green" onClick={()=>navigate("stockValue")}/><StatCard label="Total profit" value={money(stats.totalProfit)} sub="From recorded sales" Icon={TrendingUp} tone="orange" onClick={()=>navigate("totalProfit")}/></div>
+  {loading&&<div className="panel detail-loading" role="status">Loading dashboard statistics…</div>}
+  {error&&<div className="panel detail-error" role="alert"><p>{error}</p><button type="button" className="secondary-btn" onClick={refresh}>Retry</button></div>}
+  {!loading&&!error&&<div className="stats-grid"><StatCard label="Total products" value={number(stats.totalProducts)} sub="Products in your catalogue" Icon={Package} onClick={()=>navigate("totalProducts")}/><StatCard label="Units in stock" value={number(stats.totalUnits)} sub="Across all products" Icon={Boxes} tone="purple" onClick={()=>navigate("unitsInStock")}/><StatCard label="Stock value" value={money(stats.stockValue)} sub="At weighted average cost" Icon={IndianRupee} tone="green" onClick={()=>navigate("stockValue")}/><StatCard label="Total profit" value={money(stats.totalProfit)} sub="From recorded sales" Icon={TrendingUp} tone="orange" onClick={()=>navigate("totalProfit")}/></div>}
   <div className="stats-strip"><button type="button" className="stats-strip-card" onClick={()=>navigate("lowStockItems")}><span className="strip-icon warning"><AlertTriangle size={17}/></span><span className="stats-strip-content"><b>{number(stats.lowStockCount)}</b><small>Low stock items</small></span></button><button type="button" className="stats-strip-card" onClick={()=>navigate("unitsSoldLast7Days")}><span className="strip-icon green"><ArrowUpFromLine size={17}/></span><span className="stats-strip-content"><b>{number(stats.unitsSoldLast7Days)}</b><small>Units sold in last 7 days</small></span></button><button onClick={()=>setPage("Products")}>View inventory <span>→</span></button></div>
   <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><h3>Low stock alerts</h3><p>Products that may need a restock</p></div><button className="text-btn" onClick={()=>setPage("Products")}>View all →</button></div>{low.length?low.map(p=><div className="product-alert" key={p._id||p.id}><div className="product-avatar">{(p.name||"P").slice(0,1).toUpperCase()}</div><div className="alert-name"><b>{p.name}</b><small>{p.sku}</small></div><div className="alert-qty"><b>{number(p.quantity)}</b><small>Threshold: {p.lowStockThreshold}</small></div><span className="status-badge danger">Low stock</span></div>):<Empty icon={ShieldCheck} title="Stock levels look good" text="No products are currently below their low-stock threshold."/>}</section>
   <section className="panel"><div className="panel-heading"><div><h3>Recent activity</h3><p>Your latest stock movements</p></div><button className="text-btn" onClick={()=>setPage("Stock movements")}>See all →</button></div>{recent.length?recent.map((m,i)=><div className="activity-row" key={m._id||m.id||i}><div className={`activity-icon ${m.type==="sale"?"sale":m.type==="in"?"stockin":"adjust"}`}>{m.type==="sale"?<ArrowUpFromLine size={16}/>:m.type==="in"?<ArrowDownToLine size={16}/>:<RefreshCw size={16}/>}</div><div className="activity-text"><b>{m.product?.name||m.productName||"Stock movement"}</b><small>{m.type||"movement"} · {m.note||"No note"}</small></div><strong className={m.type==="sale"?"negative":"positive"}>{m.type==="sale"?"−":"+"}{number(m.quantity)}</strong></div>):<Empty icon={ArrowLeftRight} title="No activity yet" text="Stock movements will appear here."/>}</section></div></>;
@@ -381,12 +404,16 @@ function Products({products,allCount,search,setSearch,category,setCategory,lowOn
  const [productMovements,setProductMovements]=useState([]);
  const [historyLoading,setHistoryLoading]=useState(false);
  const [historyError,setHistoryError]=useState("");
- const loadProductMovements=async product=>{
+ const [historyPage,setHistoryPage]=useState(1);
+ const [historyPages,setHistoryPages]=useState(1);
+ const loadProductMovements=async (product,page=1)=>{
    setHistoryLoading(true);
    setHistoryError("");
    try {
-     const data=await request(`/movements?productId=${encodeURIComponent(product._id||product.id)}`);
-     setProductMovements(getList(data,"movements"));
+     const data=await request(`/movements?productId=${encodeURIComponent(product._id||product.id)}&page=${page}&limit=50`);
+     setProductMovements(current=>page===1?getList(data,"movements"):[...current,...getList(data,"movements")]);
+     setHistoryPage(data.page||page);
+     setHistoryPages(data.pages||1);
    } catch(error) {
      setHistoryError(error.message);
    } finally {
@@ -404,6 +431,9 @@ function Products({products,allCount,search,setSearch,category,setCategory,lowOn
    loading={historyLoading}
    error={historyError}
    onRetry={()=>loadProductMovements(selectedProduct)}
+   onLoadMore={()=>loadProductMovements(selectedProduct,historyPage+1)}
+   historyPage={historyPage}
+   historyPages={historyPages}
    onBack={()=>setSelectedProduct(null)}
    onEdit={()=>{setSelectedProduct(null);onEdit(selectedProduct)}}
    onDelete={async()=>{if(await onDelete(selectedProduct))setSelectedProduct(null)}}
@@ -413,7 +443,7 @@ function Products({products,allCount,search,setSearch,category,setCategory,lowOn
  <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>SELLING PRICE</th><th>QUANTITY</th><th>STATUS</th><th></th></tr></thead><tbody>{products.map(p=>{const low=Number(p.quantity||0)<Number(p.lowStockThreshold||0);return <tr key={p._id||p.id} className="clickable-data-row" onClick={()=>openProduct(p)}><td><div className="table-product"><div className="product-avatar">{(p.name||"P").slice(0,1).toUpperCase()}</div><button type="button" className="text-btn product-name-action" aria-label={`View product ${p.name}`} onClick={event=>{event.stopPropagation();openProduct(p)}}>{p.name}</button></div></td><td className="sku">{p.sku}</td><td><span className="category-pill">{p.category}</span></td><td className="price">{money(p.sellingPrice)}</td><td><b>{number(p.quantity)}</b><small className="threshold">Threshold: {p.lowStockThreshold??0}</small></td><td><span className={`status-badge ${low?"danger":"good"}`}>{low?"Low stock":"In stock"}</span></td><td><div className="row-actions"><button title="Edit" onClick={event=>{event.stopPropagation();onEdit(p)}}><Pencil size={15}/></button><button title="Delete" onClick={event=>{event.stopPropagation();onDelete(p)}}><Trash2 size={15}/></button></div></td></tr>})}</tbody></table>{!products.length&&<Empty icon={Package} title="No products found" text="Try changing your search or add your first product."/>}</div></>;
 }
 
-function ProductDetails({product,movements,loading,error,onRetry,onBack,onEdit,onDelete}) {
+function ProductDetails({product,movements,loading,error,onRetry,onLoadMore,historyPage,historyPages,onBack,onEdit,onDelete}) {
  const quantity=Number(product.quantity||0);
  const threshold=Number(product.lowStockThreshold||0);
  const low=quantity<threshold;
@@ -461,20 +491,45 @@ function ProductDetails({product,movements,loading,error,onRetry,onBack,onEdit,o
        {!records.length&&<Empty icon={ArrowLeftRight} title={group.empty} text="New records will appear here after this type of movement."/>}
      </section>;
    })}
+     {!loading&&historyPage<historyPages&&<div className="modal-actions"><button type="button" className="secondary-btn" onClick={onLoadMore}>Load more history</button></div>}
  </section>;
 }
 
 function Movements({movements,products,onAdd}) {
  const [type,setType]=useState("All");
  const [productId,setProductId]=useState("All");
- const filtered=movements.filter(m=>{
+ const [page,setPage]=useState(1);
+ const [history,setHistory]=useState(movements);
+ const [pages,setPages]=useState(1);
+ useEffect(()=>{
+   const params=new URLSearchParams({page:"1",limit:"50"});
+   if(type!=="All") params.set("type",type);
+   if(productId!=="All") params.set("productId",productId);
+   request(`/movements?${params}`).then(data=>{
+     setHistory(getList(data,"movements"));
+     setPages(data.pages||1);
+     setPage(1);
+   }).catch(()=>{});
+ },[type,productId]);
+ const loadMore=async()=>{
+   const next=page+1;
+   const params=new URLSearchParams({page:String(next),limit:"50"});
+   if(type!=="All") params.set("type",type);
+   if(productId!=="All") params.set("productId",productId);
+   try{
+     const data=await request(`/movements?${params}`);
+     setHistory(current=>[...current,...getList(data,"movements")]);
+     setPages(data.pages||1); setPage(next);
+   }catch(error){}
+ };
+ const filtered=history.filter(m=>{
    const matchesType=type==="All"||m.type===type;
    const movementProductId=m.product?._id||m.product||m.productId;
    return matchesType&&(productId==="All"||String(movementProductId)===String(productId));
  });
  return <><div className="page-intro"><div><h2>Stock movement history</h2><p>Track every stock-in, sale and adjustment.</p></div><button className="primary-btn" onClick={onAdd}><Plus size={17}/> Record movement</button></div>
  <div className="toolbar"><select value={type} onChange={e=>setType(e.target.value)}><option>All</option><option value="in">Stock in</option><option value="sale">Sale</option><option value="adjustment">Adjustment</option></select><select value={productId} onChange={e=>setProductId(e.target.value)}><option value="All">All products</option>{products.map(p=><option key={p._id||p.id} value={p._id||p.id}>{p.name}</option>)}</select><span className="result-count">{filtered.length} movements</span></div>
- <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>TYPE</th><th>QUANTITY</th><th>NOTE</th><th>DATE</th></tr></thead><tbody>{filtered.map((m,i)=><tr key={m._id||m.id||i}><td><b>{m.product?.name||m.productName||products.find(p=>(p._id||p.id)===m.product)?.name||"Product"}</b></td><td><span className={`status-badge ${m.type==="sale"?"danger":m.type==="in"?"good":"neutral"}`}>{m.type}</span></td><td><b>{number(m.quantity)}</b></td><td className="muted-cell">{m.note||"—"}</td><td>{m.createdAt?new Date(m.createdAt).toLocaleString("en-IN"):"—"}</td></tr>)}</tbody></table>{!filtered.length&&<Empty icon={ArrowLeftRight} title="No stock movements found" text="Change the filters or record a new movement."/>}</div></>;
+ <div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>TYPE</th><th>QUANTITY</th><th>NOTE</th><th>DATE</th></tr></thead><tbody>{filtered.map((m,i)=><tr key={m._id||m.id||i}><td><b>{m.product?.name||m.productName||products.find(p=>(p._id||p.id)===m.product)?.name||"Product"}</b></td><td><span className={`status-badge ${m.type==="sale"?"danger":m.type==="in"?"good":"neutral"}`}>{m.type}</span></td><td><b>{number(m.quantity)}</b></td><td className="muted-cell">{m.note||"—"}</td><td>{m.createdAt?new Date(m.createdAt).toLocaleString("en-IN"):"—"}</td></tr>)}</tbody></table>{!filtered.length&&<Empty icon={ArrowLeftRight} title="No stock movements found" text="Change the filters or record a new movement."/>}{page<pages&&<div className="modal-actions"><button type="button" className="secondary-btn" onClick={loadMore}>Load more history</button></div>}</div></>;
 }
 
 function SalesReport({report,loading,error,onRetry}) {
@@ -482,17 +537,52 @@ function SalesReport({report,loading,error,onRetry}) {
  const totals=report?.totals||report?.data?.totals||{};
  const [selectedMetric,setSelectedMetric]=useState(null);
  const [selectedSale,setSelectedSale]=useState(null);
+ const [from,setFrom]=useState("");
+ const [to,setTo]=useState("");
+ const [complete,setComplete]=useState(false);
  const openSale=sale=>{setSelectedSale(sale);setSelectedMetric(null)};
+ const applyPeriod=()=> {
+   if (!complete && from && to && from > to) return;
+   const params=new URLSearchParams();
+   if (complete) params.set("all","true");
+   else { if(from) params.set("from",from); if(to) params.set("to",to); }
+   onRetry(params.toString()?`?${params.toString()}`:"");
+ };
+ const exportCsv=()=> {
+   const safe=(value)=> {
+     let text=String(value??"");
+     if (/^[=+\-@]/.test(text)) text=`'${text}`;
+     return `"${text.replaceAll('"','""')}"`;
+   };
+   const header=["Date","Product","Quantity","Unit price","Taxable","GST","CGST","SGST","IGST","Profit","Invoice"];
+   const csv=[header,...rows.map(sale=>[
+     sale.date?new Date(sale.date).toISOString().slice(0,10):"",
+     sale.productName||sale.product?.name||"Product",
+     sale.quantity,
+     (sale.unitPrice||0)/100,
+     (sale.taxableAmount||0)/100,
+     (sale.gstAmount||0)/100,
+     (sale.cgst||0)/100,
+     (sale.sgst||0)/100,
+     (sale.igst||0)/100,
+     (sale.profit||0)/100,
+     sale.invoiceNumber||""
+   ])].map(row=>row.map(safe).join(",")).join("\n");
+   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+   const link=document.createElement("a");
+   link.href=url; link.download="stocksmart-sales-report.csv"; link.click(); URL.revokeObjectURL(url);
+ };
  if(loading&&!report) return <div className="panel detail-loading" role="status">Loading sales report…</div>;
  if(error&&!report) return <div className="panel detail-error" role="alert"><p>{error}</p><button type="button" className="secondary-btn" onClick={onRetry}>Retry</button></div>;
  if(selectedSale) return <SaleDetails sale={selectedSale} onBack={()=>setSelectedSale(null)}/>;
 
- return <><div className="page-intro"><div><h2>Sales performance</h2><p>Review sales, GST and profit from recorded transactions.</p></div><span className="date-pill"><CalendarDays size={15}/> Current report</span></div>
+ return <><div className="page-intro"><div><h2>Sales performance</h2><p>Review sales, GST and profit from recorded transactions.</p></div><div className="button-row"><span className="date-pill"><CalendarDays size={15}/> {complete?"Complete report":report?.period?.mode==="date"?report.period.from:"Last seven days"}</span><button type="button" className="secondary-btn" onClick={exportCsv}>Export CSV</button></div></div>
+ <div className="toolbar report-toolbar"><label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)} disabled={complete}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)} disabled={complete}/></label><label className="check-filter"><input type="checkbox" checked={complete} onChange={e=>setComplete(e.target.checked)}/> Complete report</label><button type="button" className="secondary-btn" onClick={applyPeriod}>Apply</button></div>
  {error&&<div className="panel detail-error sale-report-error" role="alert"><p>{error}</p><button type="button" className="secondary-btn" onClick={onRetry}>Retry</button></div>}
  <div className="stats-grid report-stats">
-   <StatCard label="Sales total" value={money(totals.totalSales??report?.totalSales??0)} sub="GST-inclusive sales · view transactions" Icon={IndianRupee} isActive={selectedMetric==="sales"} onClick={()=>setSelectedMetric(selectedMetric==="sales"?null:"sales")}/>
+   <StatCard label="Sales total" value={money(totals.totalSales??report?.totalSales??0)} sub="Taxable revenue plus GST · view transactions" Icon={IndianRupee} isActive={selectedMetric==="sales"} onClick={()=>setSelectedMetric(selectedMetric==="sales"?null:"sales")}/>
    <StatCard label="Taxable amount" value={money(totals.taxableAmount??report?.taxableAmount??0)} sub="Before GST · view breakdown" Icon={ChartNoAxesCombined} tone="purple" isActive={selectedMetric==="taxable"} onClick={()=>setSelectedMetric(selectedMetric==="taxable"?null:"taxable")}/>
-   <StatCard label="GST collected" value={money(totals.totalGST??report?.totalGST??0)} sub="View CGST, SGST and IGST" Icon={ShieldCheck} tone="green" isActive={selectedMetric==="gst"} onClick={()=>setSelectedMetric(selectedMetric==="gst"?null:"gst")}/>
+   <StatCard label="GST collected" value={money(totals.totalGST??report?.totalGST??0)} sub={`CGST ${money(totals.cgstAmount||0)} · SGST ${money(totals.sgstAmount||0)} · IGST ${money(totals.igstAmount||0)}`} Icon={ShieldCheck} tone="green" isActive={selectedMetric==="gst"} onClick={()=>setSelectedMetric(selectedMetric==="gst"?null:"gst")}/>
    <StatCard label="Profit" value={money(totals.totalProfit??report?.totalProfit??0)} sub="View revenue, costs and profit" Icon={TrendingUp} tone="orange" isActive={selectedMetric==="profit"} onClick={()=>setSelectedMetric(selectedMetric==="profit"?null:"profit")}/>
  </div>
  {selectedMetric&&<SalesMetricDetails metric={selectedMetric} rows={rows} onSelect={openSale}/>}
@@ -532,7 +622,6 @@ function SaleDetails({sale,onBack}) {
    </div>
    <div className="invoice-info-grid">
      <section className="panel invoice-info-card"><h3>Transaction</h3><b>{sale.productName||sale.product?.name||"Product"}</b><span>SKU: {sale.product?.sku||"—"}</span><span>Quantity sold: {number(sale.quantity)}</span>{sale.invoiceNumber&&<span>Invoice: {sale.invoiceNumber}</span>}</section>
-     <section className="panel invoice-info-card"><h3>Sale pricing</h3><b>Unit selling price: {money(sale.unitPrice)}{sale.priceIncludesTax?" (GST-inclusive)":" (GST-exclusive)"}</b><span>Taxable amount / revenue excluding GST: {money(sale.taxableAmount)}</span><span>GST rate: {sale.gstRate==null?"Not recorded":`${number(sale.gstRate)}%`}</span><span>Total GST: {money(sale.gstAmount)}</span></section>
    </div>
    <section className="panel sale-tax-breakdown"><h3>GST breakdown</h3>{breakdownAvailable?<div className="sale-detail-values"><span>CGST <b>{money(sale.cgst)}</b></span><span>SGST <b>{money(sale.sgst)}</b></span><span>IGST <b>{money(sale.igst)}</b></span></div>:<p className="muted">Tax component split was not recorded for this stock-movement sale; the stored total GST is shown above.</p>}</section>
    <section className="panel sale-profit-breakdown"><h3>Cost and profit</h3><div className="sale-detail-values"><span>Revenue excluding GST <b>{money(sale.taxableAmount)}</b></span><span>Cost of goods sold <b>{money(sale.costOfGoodsSold)}</b></span><span>Profit <b>{money(sale.profit)}</b></span></div></section>
@@ -584,6 +673,11 @@ function Invoices({invoices,onAdd,refresh,notify}) {
 
   const exportCsv = () => {
     const header = ["Invoice","Date","Customer","Supply","Status","Taxable","GST","Grand total"];
+    const safeCsvValue = (value) => {
+      let text = String(value ?? "");
+      if (/^[=+\-@]/.test(text)) text = `'${text}`;
+      return `"${text.replaceAll('"','""')}"`;
+    };
     const rows = invoices.map(i => [
       i.invoiceNumber,
       i.invoiceDate ? new Date(i.invoiceDate).toISOString().slice(0,10) : "",
@@ -594,7 +688,7 @@ function Invoices({invoices,onAdd,refresh,notify}) {
       (i.gstAmount || 0)/100,
       (i.grandTotal || 0)/100
     ]);
-    const csv = [header,...rows].map(row => row.map(value => `"${String(value).replaceAll('"','""')}"`).join(",")).join("\n");
+    const csv = [header,...rows].map(row => row.map(safeCsvValue).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
     const link = document.createElement("a");
     link.href = url;
@@ -608,9 +702,9 @@ function Invoices({invoices,onAdd,refresh,notify}) {
     if (!win) { notify("Allow pop-ups to print or save an invoice"); return; }
     win.opener = null;
     const rows = (invoice.items || []).map(item =>
-      `<tr><td>${escapeHtml(item.name)}<br><small>${escapeHtml(item.sku)}</small></td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${item.gstRate}%</td><td>${money(item.taxable)}</td><td>${money(item.cgst)}</td><td>${money(item.sgst)}</td><td>${money(item.igst)}</td><td><b>${money(item.lineTotal)}</b></td></tr>`
+      `<tr><td>${escapeHtml(item.name)}<br><small>${escapeHtml(item.sku)}</small></td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${item.gstRate}%</td><td>${money(item.discount)}</td><td>${money(item.taxable)}</td><td>${money(item.cgst)}</td><td>${money(item.sgst)}</td><td>${money(item.igst)}</td><td><b>${money(item.lineTotal)}</b></td></tr>`
     ).join("");
-    win.document.write(`<!doctype html><html><head><title>${escapeHtml(invoice.invoiceNumber)}</title><style>body{font-family:Arial,sans-serif;color:#172033;padding:32px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border-bottom:1px solid #ddd;padding:10px;text-align:left}h1{margin-bottom:4px}.muted{color:#667085}.totals{margin-left:auto;width:320px}.totals div{display:flex;justify-content:space-between;padding:5px 0}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print Invoice</button><h1>StockSmart Invoice</h1><div class="muted">${escapeHtml(invoice.invoiceNumber)} · ${invoice.invoiceDate?new Date(invoice.invoiceDate).toLocaleDateString("en-IN"):"—"} · ${escapeHtml(invoice.status)}</div><p><b>Bill to:</b> ${escapeHtml(invoice.customer?.name)}<br>${escapeHtml(invoice.customer?.phone)}<br>${escapeHtml(invoice.customer?.address)}<br>${escapeHtml(invoice.customer?.gstin ? "GSTIN "+invoice.customer.gstin : "")}</p><p><b>Supply:</b> ${invoice.supplyType==="inter"?"Inter-state (IGST)":"Intra-state (CGST + SGST)"}<br><b>Place of supply:</b> ${escapeHtml(invoice.placeOfSupply)}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>GST rate</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(invoice.subtotal)}</b></div><div><span>Discount</span><b>${money(invoice.discount)}</b></div><div><span>Taxable amount</span><b>${money(invoice.taxableAmount)}</b></div><div><span>CGST</span><b>${money(invoice.cgstAmount)}</b></div><div><span>SGST</span><b>${money(invoice.sgstAmount)}</b></div><div><span>IGST</span><b>${money(invoice.igstAmount)}</b></div><div><span>Grand total</span><b>${money(invoice.grandTotal)}</b></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
+    win.document.write(`<!doctype html><html><head><title>${escapeHtml(invoice.invoiceNumber)}</title><style>body{font-family:Arial,sans-serif;color:#172033;padding:32px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border-bottom:1px solid #ddd;padding:10px;text-align:left}h1{margin-bottom:4px}.muted{color:#667085}.totals{margin-left:auto;width:320px}.totals div{display:flex;justify-content:space-between;padding:5px 0}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print Invoice</button><h1>${escapeHtml(invoice.seller?.shopName || "StockSmart Invoice")}</h1><div class="muted">${escapeHtml(invoice.invoiceNumber)} · ${invoice.invoiceDate?new Date(invoice.invoiceDate).toLocaleDateString("en-IN"):"—"} · ${escapeHtml(invoice.status)}</div><p>${escapeHtml(invoice.seller?.address)} ${invoice.seller?.phone?`<br>${escapeHtml(invoice.seller.phone)}`:""} ${invoice.seller?.gstin?`<br>GSTIN ${escapeHtml(invoice.seller.gstin)}`:""}</p><p><b>Bill to:</b> ${escapeHtml(invoice.customer?.name)}<br>${escapeHtml(invoice.customer?.phone)}<br>${escapeHtml(invoice.customer?.address)}<br>${escapeHtml(invoice.customer?.gstin ? "GSTIN "+invoice.customer.gstin : "")}</p><p><b>Supply:</b> ${invoice.supplyType==="inter"?"Inter-state (IGST)":"Intra-state (CGST + SGST)"}<br><b>Place of supply:</b> ${escapeHtml(invoice.placeOfSupply)}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>GST rate</th><th>Discount</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(invoice.subtotal)}</b></div><div><span>Discount</span><b>${money(invoice.discount)}</b></div><div><span>Taxable amount</span><b>${money(invoice.taxableAmount)}</b></div><div><span>CGST</span><b>${money(invoice.cgstAmount)}</b></div><div><span>SGST</span><b>${money(invoice.sgstAmount)}</b></div><div><span>IGST</span><b>${money(invoice.igstAmount)}</b></div><div><span>Grand total</span><b>${money(invoice.grandTotal)}</b></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
     win.document.close();
   };
 
@@ -665,12 +759,13 @@ function InvoiceDetails({invoice,onBack,onPrint}) {
     <div className="table-wrap invoice-detail-table">
       <div className="table-title"><h3>Invoice items</h3><span>{invoice.items?.length || 0} items</span></div>
       <table>
-        <thead><tr><th>PRODUCT</th><th>QTY</th><th>UNIT PRICE</th><th>GST RATE</th><th>TAXABLE</th><th>CGST</th><th>SGST</th><th>IGST</th><th>LINE TOTAL</th></tr></thead>
+        <thead><tr><th>PRODUCT</th><th>QTY</th><th>UNIT PRICE</th><th>GST RATE</th><th>DISCOUNT</th><th>TAXABLE</th><th>CGST</th><th>SGST</th><th>IGST</th><th>LINE TOTAL</th></tr></thead>
         <tbody>{(invoice.items || []).map((item,index)=><tr key={`${item.product}-${index}`}>
           <td><b>{item.name}</b><small className="threshold">{item.sku}</small></td>
           <td>{number(item.quantity)}</td>
           <td>{money(item.unitPrice)}</td>
           <td>{number(item.gstRate)}%</td>
+          <td>{money(item.discount)}</td>
           <td>{money(item.taxable)}</td>
           <td>{money(item.cgst)}</td>
           <td>{money(item.sgst)}</td>
@@ -699,6 +794,7 @@ function InvoiceModal({products,onClose,onSaved,notify}) {
   const [note,setNote]=useState("");
   const [items,setItems]=useState([createInvoiceItem(products[0])]);
   const [loading,setLoading]=useState(false);
+  const [idempotencyKey]=useState(() => globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `invoice-${Date.now()}-${Math.random()}`);
   const updateItem=(index,key,value)=>setItems(current=>current.map((item,i)=>i===index?{...item,[key]:value}:item));
   const addItem=()=>setItems(current=>[...current,createInvoiceItem(products[0])]);
   const changeProduct=(index,productId)=>{
@@ -715,6 +811,8 @@ function InvoiceModal({products,onClose,onSaved,notify}) {
   const submit=async e=>{
     e.preventDefault();
     if(!customer.name.trim()) return notify("Customer name is required");
+    if(customer.phone&&!/^[6-9]\d{9}$/.test(customer.phone.trim())) return notify("Customer phone must be a valid 10-digit Indian mobile number");
+    if(customer.gstin&& !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(customer.gstin.trim().toUpperCase())) return notify("Customer GSTIN must use a valid Indian GSTIN format");
     const invoiceItems=[];
     for(const item of items){
       const quantity=Number(item.quantity);
@@ -738,9 +836,10 @@ function InvoiceModal({products,onClose,onSaved,notify}) {
         supplyType,
         placeOfSupply:placeOfSupply||customer.state,
         note,
-        items:invoiceItems
+        items:invoiceItems,
+        idempotencyKey
       };
-      await request("/invoices",{method:"POST",body:JSON.stringify(body)});
+      await request("/invoices",{method:"POST",headers:{"Idempotency-Key":idempotencyKey},body:JSON.stringify(body)});
       onSaved();
     }catch(err){notify(err.message)}finally{setLoading(false)}
   };

@@ -27,7 +27,16 @@ const invoiceItemSchema = new mongoose.Schema(
 const invoiceSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    idempotencyKey: { type: String, trim: true, maxlength: 200 },
     invoiceNumber: { type: String, required: true, trim: true },
+    seller: {
+      name: { type: String, trim: true, maxlength: 150, default: '' },
+      shopName: { type: String, trim: true, maxlength: 150, default: '' },
+      phone: { type: String, trim: true, maxlength: 30, default: '' },
+      address: { type: String, trim: true, maxlength: 300, default: '' },
+      state: { type: String, trim: true, maxlength: 100, default: '' },
+      gstin: { type: String, trim: true, maxlength: 15, default: '' },
+    },
     invoiceDate: { type: Date, required: true, default: Date.now },
     customer: {
       name: { type: String, required: true, trim: true, maxlength: 150 },
@@ -55,5 +64,9 @@ const invoiceSchema = new mongoose.Schema(
 
 invoiceSchema.index({ owner: 1, invoiceNumber: 1 }, { unique: true });
 invoiceSchema.index({ owner: 1, invoiceDate: -1 });
+invoiceSchema.index(
+  { owner: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('Invoice', invoiceSchema);

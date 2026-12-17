@@ -22,6 +22,8 @@ const productSchema = new mongoose.Schema(
     quantity: { type: Number, default: 0, min: 0, validate: integer },
     stockValue: { type: Number, default: 0, min: 0, validate: integer },
     lowStockThreshold: { type: Number, default: 5, min: 0, validate: integer },
+    archived: { type: Boolean, default: false, index: true },
+    archivedAt: { type: Date, default: null },
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   },
   { timestamps: true }

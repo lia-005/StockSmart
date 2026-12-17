@@ -21,12 +21,13 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
   let alice, bob; // { token, id }
   const ids = {}; // product ids created along the way
 
-  const api = async (method, path, { token, body } = {}) => {
+  const api = async (method, path, { token, body, headers = {} } = {}) => {
     const res = await fetch(base + path, {
       method,
       headers: {
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: `Bearer ${token}` }),
+        ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -341,7 +342,7 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     assert.equal(after.name, before.name); // the whole request was refused, not half-applied
   });
 
-  it('13. deleting a product also deletes its movements (and only its movements)', async () => {
+  it('13. deleting a product archives it and preserves movements', async () => {
     const owner = alice.id;
     const mk = (product, type = 'in') => ({ product, owner, type, quantity: 1 });
     await Movement.insertMany([
@@ -353,15 +354,17 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     const r = await api('DELETE', `/api/products/${ids.mouse}`, { token: alice.token });
     assert.equal(r.status, 200);
     assert.equal(r.body.success, true);
-    assert.equal(r.body.deletedMovements, 3);
+    assert.equal(r.body.archived, true);
 
-    assert.equal(await Product.countDocuments({ _id: ids.mouse }), 0);
-    assert.equal(await Movement.countDocuments({ product: ids.mouse }), 0);
+    const archived = await Product.findById(ids.mouse).lean();
+    assert.equal(archived.archived, true);
+    assert.equal(await Product.countDocuments({ _id: ids.mouse, archived: true }), 1);
+    assert.equal(await Movement.countDocuments({ product: ids.mouse }), 3);
     assert.equal(await Movement.countDocuments({ product: ids['STA-1907-2'] }), 1);
     assert.equal(await Product.countDocuments({ _id: ids.bobMouse }), 1); // Bob's product untouched
 
     assert.equal((await api('DELETE', `/api/products/${ids.mouse}`, { token: alice.token })).status, 404); // already gone
-    assert.equal((await api('GET', `/api/products/${ids.mouse}`, { token: alice.token })).status, 404);
+    assert.equal((await api('GET', `/api/products/${ids.mouse}`, { token: alice.token })).status, 200);
   });
 
   it('after deleting, the SKU can be used again by the same owner', async () => {
@@ -435,7 +438,7 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
 
     const report = await api('GET', '/api/reports/sales', { token: alice.token });
     assert.equal(report.status, 200);
-    assert.equal(report.body.report.sales.length, 2);
+    assert.equal(report.body.report.sales.length, 3);
     assert.equal(report.body.report.totals.taxableAmount, 80000);
     assert.equal(report.body.report.totals.totalGST, 14400);
     assert.equal(report.body.report.totals.totalSales, 94400);
@@ -466,6 +469,7 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     assert.equal(explicitDiscount.body.invoice.items[0].discount, 500);
     assert.equal(explicitDiscount.body.invoice.items[0].taxable, 14500);
     assert.equal(explicitDiscount.body.invoice.items[0].lineTotal, 17110);
+
 
     const otherOwnerReport = await api('GET', '/api/reports/sales', { token: bob.token });
     assert.equal(otherOwnerReport.body.report.sales.length, 0);
@@ -532,8 +536,33 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     const reportAfterCancellation = await api('GET', '/api/reports/sales', {
       token: alice.token,
     });
-    assert.equal(reportAfterCancellation.body.report.sales.length, 0);
+    assert.equal(reportAfterCancellation.body.report.sales.length, 1);
     assert.equal(reportAfterCancellation.body.report.totals.totalSales, 0);
+
+    const dashboardAfterCancellation = await api('GET', '/api/dashboard/stats', { token: alice.token });
+    assert.equal(dashboardAfterCancellation.status, 200);
+    assert.equal(dashboardAfterCancellation.body.stats.unitsSoldLast7Days, 1);
+
+    const invalidReportDate = await api('GET', '/api/reports/sales?date=2026-02-30', { token: alice.token });
+    assert.equal(invalidReportDate.status, 400);
+    const pagedMovements = await api('GET', '/api/movements?page=1&limit=2', { token: alice.token });
+    assert.equal(pagedMovements.status, 200);
+    assert.ok(pagedMovements.body.movements.length <= 2);
+    assert.ok(pagedMovements.body.pages >= 1);
+
+    const idempotentBody = {
+      customer: { name: 'Idempotent Customer' },
+      supplyType: 'intra',
+      items: [{ productId: ids.mouse, quantity: 1, unitPrice: 15000, gstRate: 18 }],
+    };
+    const concurrentKey = 'test-concurrent-key';
+    const concurrent = await Promise.all([
+      api('POST', '/api/invoices', { token: alice.token, headers: { 'Idempotency-Key': concurrentKey }, body: idempotentBody }),
+      api('POST', '/api/invoices', { token: alice.token, headers: { 'Idempotency-Key': concurrentKey }, body: idempotentBody }),
+    ]);
+    assert.equal(concurrent.filter((result) => result.status === 201).length, 1);
+    const success = concurrent.find((result) => result.status === 201);
+    assert.equal(concurrent.every((result) => result.body.invoice._id === success.body.invoice._id), true);
   });
 
   it('Phase 1 still works: login and /api/auth/me', async () => {
@@ -543,5 +572,17 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
     assert.equal(me.status, 200);
     assert.equal(me.body.user.email, 'alice@example.com');
     assert.equal('password' in me.body.user, false);
+  });
+
+  it('rate limits repeated login attempts', async () => {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await api('POST', '/api/auth/login', {
+        body: { email: 'rate-limit@example.com', password: 'wrong-password' },
+      });
+    }
+    const blocked = await api('POST', '/api/auth/login', {
+      body: { email: 'rate-limit@example.com', password: 'wrong-password' },
+    });
+    assert.equal(blocked.status, 429);
   });
 });
