@@ -7,6 +7,7 @@ const authRoutes = require('./routes/authRoutes');
 const productRoutes = require('./routes/productRoutes');
 const movementRoutes = require('./routes/movementRoutes');
 const reportRoutes = require('./routes/reportRoutes');
+const invoiceRoutes = require('./routes/invoiceRoutes');
 
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
@@ -24,6 +25,7 @@ app.use('/api/products', productRoutes);
 app.use('/api', movementRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/invoices', invoiceRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

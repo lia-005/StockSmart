@@ -6,11 +6,19 @@ const app = require('./app');
 const User = require('./models/User');
 const Product = require('./models/Product');
 const Movement = require('./models/Movement');
+const Invoice = require('./models/Invoice');
+const InvoiceCounter = require('./models/InvoiceCounter');
 
 async function start() {
   await connectDB();
   // Wait until unique/compound indexes exist before accepting requests.
-  await Promise.all([User.init(), Product.init(), Movement.init()]);
+  await Promise.all([
+    User.init(),
+    Product.init(),
+    Movement.init(),
+    Invoice.init(),
+    InvoiceCounter.init(),
+  ]);
 
   app.listen(config.port, () => {
     console.log(`StockSmart API running on http://localhost:${config.port}`);

@@ -367,6 +367,55 @@ describe('Product CRUD API (Phase 2)', { skip: skipReason }, () => {
   it('after deleting, the SKU can be used again by the same owner', async () => {
     const r = await create(alice, mouse);
     assert.equal(r.status, 201);
+    ids.mouse = r.body.product._id;
+  });
+
+  it('creates and cancels an intra-state GST invoice while maintaining stock', async () => {
+    const stockIn = await api('POST', `/api/products/${ids.mouse}/movements`, {
+      token: alice.token,
+      body: { type: 'in', quantity: 5, unitCost: 100, note: 'Opening stock' },
+    });
+    assert.equal(stockIn.status, 201);
+    assert.equal(stockIn.body.product.quantity, 5);
+
+    const invoice = await api('POST', '/api/invoices', {
+      token: alice.token,
+      body: {
+        customer: { name: 'Test Customer', phone: '9999999999', state: 'Maharashtra' },
+        supplyType: 'intra',
+        placeOfSupply: 'Maharashtra',
+        items: [{ productId: ids.mouse, quantity: 2, unitPrice: 15000, discount: 500 }],
+      },
+    });
+    assert.equal(invoice.status, 201);
+    assert.equal(invoice.body.invoice.status, 'issued');
+    assert.equal(invoice.body.invoice.taxableAmount, 29500);
+    assert.equal(invoice.body.invoice.cgstAmount, 2655);
+    assert.equal(invoice.body.invoice.sgstAmount, 2655);
+    assert.equal(invoice.body.invoice.grandTotal, 34810);
+
+    const afterSale = await Product.findById(ids.mouse).lean();
+    assert.equal(afterSale.quantity, 3);
+
+    const tooMuch = await api('POST', '/api/invoices', {
+      token: alice.token,
+      body: {
+        customer: { name: 'Test Customer' },
+        supplyType: 'inter',
+        items: [{ productId: ids.mouse, quantity: 4, unitPrice: 15000 }],
+      },
+    });
+    assert.equal(tooMuch.status, 400);
+
+    const cancelled = await api('POST', `/api/invoices/${invoice.body.invoice._id}/cancel`, {
+      token: alice.token,
+      body: {},
+    });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.invoice.status, 'cancelled');
+
+    const afterCancel = await Product.findById(ids.mouse).lean();
+    assert.equal(afterCancel.quantity, 5);
   });
 
   it('Phase 1 still works: login and /api/auth/me', async () => {

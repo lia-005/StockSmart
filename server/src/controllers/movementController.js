@@ -212,9 +212,34 @@ const createMovement = asyncHandler(async (req, res) => {
 
 // GET /api/movements
 const getMovements = asyncHandler(async (req, res) => {
-  const movements = await Movement.find({
-    owner: req.user._id,
-  })
+  const filter = { owner: req.user._id };
+  if (req.query.productId) {
+    if (!mongoose.isValidObjectId(req.query.productId)) {
+      throw new AppError('Invalid product id', 400);
+    }
+    filter.product = req.query.productId;
+  }
+  if (req.query.type) {
+    if (!['in', 'sale', 'adjustment'].includes(req.query.type)) {
+      throw new AppError('Invalid movement type', 400);
+    }
+    filter.type = req.query.type;
+  }
+  if (req.query.from || req.query.to) {
+    filter.createdAt = {};
+    if (req.query.from) {
+      const from = new Date(req.query.from);
+      if (Number.isNaN(from.getTime())) throw new AppError('Invalid from date', 400);
+      filter.createdAt.$gte = from;
+    }
+    if (req.query.to) {
+      const to = new Date(req.query.to);
+      if (Number.isNaN(to.getTime())) throw new AppError('Invalid to date', 400);
+      filter.createdAt.$lt = new Date(to.getTime() + 24 * 60 * 60 * 1000);
+    }
+  }
+
+  const movements = await Movement.find(filter)
     .populate('product', 'name sku category')
     .sort({ createdAt: -1 })
     .limit(200);

@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node -e \"console.log('No frontend test runner configured')\""
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

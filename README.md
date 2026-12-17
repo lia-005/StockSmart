@@ -1,7 +1,8 @@
-# StockSmart – Inventory and Sales Tracker (MERN)
+# StockSmart – GST Inventory, Billing and Sales Tracker (MERN)
 
-Status: **Phase 1 complete** (foundation, models, authentication).
-Not yet built: product CRUD (Phase 2), stock movements (Phase 3), frontend (Phases 4–6).
+StockSmart is a React/Vite and Express/MongoDB application for small Indian businesses.
+It includes authentication, product and stock management, stock movement history,
+GST invoices, sales reporting, low-stock alerts, and CSV/print/PDF exports.
 
 ## Money rule
 All money is stored as **integer paise** (Rs 1,356.00 = 135600). Rupees are only for display.
@@ -90,3 +91,51 @@ curl http://localhost:5000/api/auth/me -H "Authorization: Bearer <token>"
 - Password rules: minimum 8 characters, maximum 72 bytes (bcrypt limit).
 - Registration returns a token so the user is logged in straight away.
 - `bcryptjs` (pure JavaScript bcrypt) is used instead of native `bcrypt` to avoid install problems; the algorithm and hashes are the same.
+
+## Implemented features
+
+- JWT registration/login and protected, owner-scoped API routes
+- Product CRUD, SKU validation, category filtering, search, and low-stock filtering
+- Stock-in, stock-out/sale, positive/negative stock adjustments, and movement filters
+- MongoDB transactions for stock changes, invoice creation, deletion, and cancellation
+- GST invoices with customer details, multiple items, line discounts, intra-state CGST/SGST,
+  inter-state IGST, invoice numbering, history, cancellation, printing, and CSV export
+- Dashboard totals, profit, recent activity, sales report, and invoice totals
+- Responsive React UI with loading, toast, modal, empty, and authentication states
+
+GST handling is an application calculation implementation, not a tax-law determination.
+The UI requires an explicit intra-state or inter-state supply choice. Verify GST rates,
+place of supply, discount treatment, and Indian tax reporting requirements with a
+qualified accountant or tax professional.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | API health |
+| POST | `/api/auth/register` | Register |
+| POST | `/api/auth/login` | Login |
+| GET | `/api/auth/me` | Current user |
+| GET/POST | `/api/products` | List/create products |
+| GET/PUT/DELETE | `/api/products/:id` | Read/update/delete product |
+| POST | `/api/products/:productId/movements` | Record a stock movement |
+| GET | `/api/movements` | Movement history; supports `productId`, `type`, `from`, and `to` |
+| GET | `/api/dashboard/stats` | Dashboard totals |
+| GET | `/api/reports/sales?date=YYYY-MM-DD` | Daily or complete sales report |
+| GET/POST | `/api/invoices` | List/create invoices |
+| GET | `/api/invoices/:id` | Invoice details |
+| POST | `/api/invoices/:id/cancel` | Cancel invoice and restore stock |
+
+## Run from the project root
+
+```bash
+npm run dev:client
+npm run dev
+```
+
+Build and test:
+
+```bash
+npm run build
+npm test
+```

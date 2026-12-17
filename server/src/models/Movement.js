@@ -11,6 +11,7 @@ const movementSchema = new mongoose.Schema(
   {
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', index: true },
     type: { type: String, enum: MOVEMENT_TYPES, required: true },
 
     // Signed: stock-in positive, sale negative, adjustment either sign. Never zero.

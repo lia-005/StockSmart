@@ -29,9 +29,18 @@ function errorHandler(err, req, res, next) {
   // Duplicate key (unique index), e.g. same email registered twice at the same instant
   else if (err.code === 11000) {
     status = 400;
-    const field = Object.keys(err.keyPattern || {})[0];
-    message = field === 'email' ? 'Email is already registered' : 'Duplicate value';
-    if (field) errors = { [field]: message };
+    const keyPattern = err.keyPattern || {};
+    const field = Object.keys(keyPattern)[0];
+    if (field === 'email') {
+      message = 'Email is already registered';
+      errors = { email: message };
+    } else if (keyPattern.sku || keyPattern.owner) {
+      message = 'You already have a product with this SKU';
+      errors = { sku: message };
+    } else {
+      message = 'Duplicate value';
+      if (field) errors = { [field]: message };
+    }
   }
   // Token problems
   else if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
