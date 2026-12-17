@@ -6,6 +6,7 @@ import {
   Store, ShieldCheck, Sparkles, CalendarDays
 } from "lucide-react";
 import { request, unwrap } from "./api";
+import { completeSkuCheckDigit } from "./sku";
 
 const money = (paise=0) => new Intl.NumberFormat("en-IN", {
   style:"currency",
@@ -374,6 +375,8 @@ function ProductModal({product,onClose,onSaved,notify}) {
  const [form,setForm]=useState({name:product?.name||"",sku:product?.sku||"",category:product?.category||"Electronics",sellingPrice:product?.sellingPrice!=null?((Number(product.sellingPrice)/100).toFixed(2)):"",lowStockThreshold:product?.lowStockThreshold??5});
  const [loading,setLoading]=useState(false);
  const change=e=>setForm({...form,[e.target.name]:e.target.value});
+ const changeSku=e=>setForm({...form,sku:completeSkuCheckDigit(e.target.value,form.category)});
+ const changeCategory=e=>setForm({...form,category:e.target.value,sku:completeSkuCheckDigit(form.sku,e.target.value)});
  const submit=async e=>{e.preventDefault();setLoading(true);try{
    const sellingPricePaise=Math.round(Number(form.sellingPrice)*100);
    if(!Number.isSafeInteger(sellingPricePaise)||sellingPricePaise<0) throw new Error("Enter a valid selling price");
@@ -381,7 +384,7 @@ function ProductModal({product,onClose,onSaved,notify}) {
    await request(product?`/products/${product._id||product.id}`:"/products",{method:product?"PUT":"POST",body:JSON.stringify(body)});
    onSaved();
  }catch(err){notify(err.message)}finally{setLoading(false)}};
- return <Modal title={product?"Edit product":"Add new product"} subtitle="Product details and stock threshold" onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Product name</label><input name="name" value={form.name} onChange={change} placeholder="e.g. Wireless Mouse" required/><label>SKU</label><input name="sku" value={form.sku} onChange={change} placeholder="e.g. ELE-0042-3" required/><label>Category</label><select name="category" value={form.category} onChange={change}>{["Electronics","Stationery","Accessories","Other"].map(x=><option key={x}>{x}</option>)}</select><div className="form-two"><div><label>Selling price (₹)</label> <input type="number" min="0" step="0.01" name="sellingPrice" value={form.sellingPrice} onChange={change} required/></div><div><label>Low stock threshold</label><input type="number" min="0" name="lowStockThreshold" value={form.lowStockThreshold} onChange={change} required/></div></div><p className="form-hint">Quantity is managed through stock movements.</p><div className="modal-actions"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={loading}>{loading?"Saving…":"Save product"}</button></div></form></Modal>;
+ return <Modal title={product?"Edit product":"Add new product"} subtitle="Product details and stock threshold" onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Product name</label><input name="name" value={form.name} onChange={change} placeholder="e.g. Wireless Mouse" required/><label>SKU</label><input name="sku" value={form.sku} onChange={changeSku} placeholder="e.g. ACC-0001" aria-describedby="sku-helper" required/><small className="form-hint" id="sku-helper">Enter the category prefix and 4-digit code; the check digit is generated automatically.</small><label>Category</label><select name="category" value={form.category} onChange={changeCategory}>{["Electronics","Stationery","Accessories","Other"].map(x=><option key={x}>{x}</option>)}</select><div className="form-two"><div><label>Selling price (₹)</label> <input type="number" min="0" step="0.01" name="sellingPrice" value={form.sellingPrice} onChange={change} required/></div><div><label>Low stock threshold</label><input type="number" min="0" name="lowStockThreshold" value={form.lowStockThreshold} onChange={change} required/></div></div><p className="form-hint">Quantity is managed through stock movements.</p><div className="modal-actions"><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={loading}>{loading?"Saving…":"Save product"}</button></div></form></Modal>;
 }
 
 function MovementModal({products,onClose,onSaved,notify}) {
