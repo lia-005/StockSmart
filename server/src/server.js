@@ -20,9 +20,9 @@ async function start() {
     InvoiceCounter.init(),
   ]);
 
-  app.listen(config.port, () => {
-    console.log(`StockSmart API running on http://localhost:${config.port}`);
-  });
+  app.listen(config.port, '0.0.0.0', () => {
+  console.log(`StockSmart API running on port ${config.port}`);
+});
 }
 
 start().catch((err) => {
