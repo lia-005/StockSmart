@@ -1,146 +1,352 @@
-# StockSmart – GST Inventory, Billing and Sales Tracker (MERN)
+# StockSmart – Inventory, Billing & Sales Management System
 
-StockSmart is a React/Vite and Express/MongoDB application for small Indian businesses.
-It includes authentication, product and stock management, stock movement history,
-GST invoices, sales reporting, low-stock alerts, and CSV/print/PDF exports.
+**StockSmart** is a full-stack MERN application designed to help small businesses manage their products, inventory, stock movements, GST billing, and sales from one centralized dashboard.
 
-## Money rule
-All money is stored as **integer paise** (Rs 1,356.00 = 135600). Rupees are only for display.
+It provides a simple and organized way to track business operations, manage invoices, monitor stock levels, and understand sales performance.
 
-## Setup
+\<p align="center">
+&#x20; \<strong>Built with the MERN Stack | Deployed on Vercel & Render\</strong>
+\</p>
 
-### 1. MongoDB Atlas
-1. Create a free cluster and a database user.
-2. Network Access: allow your current IP.
-3. Copy the connection string and add the database name before the `?`:
-   `mongodb+srv://USER:PASSWORD@cluster-host/stocksmart?retryWrites=true&w=majority`
-   (URL-encode special characters in the password.)
+## Live Demo
 
-### 2. Server
+- **Frontend:** [StockSmart – Live Application](https://stock-smart-cmwasnipe-dipannita-chowdhurys-projects.vercel.app/)
+- **Backend API:** [https://stocksmart-r0tu.onrender.com](https://stocksmart-r0tu.onrender.com)
+- **GitHub Repository:** [lia-005/StockSmart](https://github.com/lia-005/StockSmart)
+
+## Features
+
+### 1. Authentication & Security
+
+- User registration and login.
+- JWT-based authentication.
+- Password hashing using bcrypt.
+- Protected routes and user-specific data access.
+- Secure logout functionality.
+
+### 2. Dashboard
+
+- Overview of total products and inventory.
+- Total stock value.
+- Sales and profit summaries.
+- Low-stock information.
+- Recent inventory and sales activity.
+
+### 3. Product Management
+
+- Add, view, update, and delete products.
+- Automatic SKU validation and category-based SKU generation.
+- Product categories:
+  - Electronics
+  - Stationery
+  - Accessories
+  - Other
+- Product search and category filtering.
+- Low-stock filtering.
+
+### 4. Inventory & Stock Management
+
+- Record stock-in transactions.
+- Record sales and stock-out transactions.
+- Adjust stock quantities.
+- Maintain stock movement history.
+- Filter stock movements by product, type, and date.
+- Track inventory changes.
+
+### 5. GST Billing & Invoice Management
+
+- Create customer invoices.
+- Add multiple products to an invoice.
+- Apply item-level discounts.
+- Calculate GST.
+- Support for intra-state CGST and SGST.
+- Support for inter-state IGST.
+- Automatic invoice numbering.
+- View invoice history and details.
+- Cancel invoices with stock restoration.
+- Print invoices.
+
+### 6. Sales & Reports
+
+- View daily and overall sales information.
+- Track revenue and profit.
+- View invoice totals.
+- Analyze sales performance.
+- Export supported report data to CSV.
+
+### 7. User Experience
+
+- Responsive user interface.
+- Organized dashboard and navigation.
+- Loading and error states.
+- Toast notifications.
+- Confirmation dialogs.
+- Search, filters, and empty states.
+
+## Technology Stack
+
+| Layer             | Technologies        |
+| ----------------- | ------------------- |
+| Frontend          | React.js, Vite      |
+| Backend           | Node.js, Express.js |
+| Database          | MongoDB Atlas       |
+| ODM               | Mongoose            |
+| Authentication    | JWT                 |
+| Password Security | bcryptjs            |
+| Icons             | Lucide React        |
+| API Communication | Fetch API           |
+| Frontend Hosting  | Vercel              |
+| Backend Hosting   | Render              |
+| Version Control   | Git & GitHub        |
+
+## Project Architecture
+
+```text
+StockSmart/
+│
+├── client/
+│   ├── public/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── assets/
+│   │   ├── api.js
+│   │   └── ...
+│   ├── .env.example
+│   └── package.json
+│
+├── server/
+│   ├── src/
+│   │   ├── config/
+│   │   ├── controllers/
+│   │   ├── middleware/
+│   │   ├── models/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── utils/
+│   │   └── server.js
+│   ├── test/
+│   ├── .env.example
+│   └── package.json
+│
+├── package.json
+└── README.md
+```
+
+*The architecture above represents the main application organization.*
+
+## Installation & Setup
+
+Follow these steps to run StockSmart locally.
+
+### Prerequisites
+
+Make sure you have installed:
+
+- Node.js (version 18 or later)
+- npm
+- MongoDB Atlas account or a MongoDB instance
+- Git
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/lia-005/StockSmart.git
+```
+
+```bash
+cd StockSmart
+```
+
+### 2. Configure the Backend
+
+Open a terminal:
+
 ```bash
 cd server
 npm install
-cp .env.example .env      # then edit .env with your real values
-npm run dev               # auto-restarts on changes; use "npm start" for plain run
-```
-Expected console output:
-```
-MongoDB connected: <your-cluster-host>
-StockSmart API running on http://localhost:5000
 ```
 
-### 3. Client (later phase)
-```bash
-npm create vite@latest client -- --template react
-cd client && npm install && npm install react-router-dom axios
-cp .env.example .env      # keep the provided VITE_API_URL
-```
-(`client/.env.example` already exists. If Vite asks about the non-empty folder, choose to keep the existing files.)
+Create a `.env` file using `.env.example`.
 
-## Environment variables (`server/.env`, never committed)
-| Name | Meaning |
-|---|---|
-| PORT | API port (default 5000) |
-| MONGODB_URI | Atlas connection string |
-| JWT_SECRET | Long random string used to sign tokens |
-| JWT_EXPIRES_IN | Token lifetime, e.g. `1d` |
-| CLIENT_URL | Allowed browser origin for CORS (default `http://localhost:5173`) |
+On Windows PowerShell:
 
-## API available in Phase 1
-| Method | Endpoint | Auth | Success | Errors |
-|---|---|---|---|---|
-| GET | /api/health | no | 200 | |
-| POST | /api/auth/register | no | 201 `{token, user}` | 400 invalid/duplicate |
-| POST | /api/auth/login | no | 200 `{token, user}` | 400 missing fields, 401 wrong credentials |
-| GET | /api/auth/me | Bearer token | 200 `{user}` | 401 |
-
-Error shape: `{ "success": false, "message": "...", "errors": { "field": "..." } }`
-
-### Sample requests
-Register:
-```bash
-curl -X POST http://localhost:5000/api/auth/register -H "Content-Type: application/json" \
-  -d '{"name":"Rahul Das","shopName":"Das Electronics","email":"rahul@example.com","password":"Secret123"}'
-```
-Login:
-```bash
-curl -X POST http://localhost:5000/api/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"rahul@example.com","password":"Secret123"}'
-```
-Current user (paste the token from login):
-```bash
-curl http://localhost:5000/api/auth/me -H "Authorization: Bearer <token>"
+```powershell
+Copy-Item .env.example .env
 ```
 
-## Phase 1 test checklist
-- [ ] Register succeeds (201); response has a token and NO password field
-- [ ] In Atlas, the user document shows a `$2a$...` hash, not the plaintext password
-- [ ] Registering the same email again (also with different upper/lower case) returns 400
-- [ ] Login with correct credentials returns 200 and a token
-- [ ] Login with wrong password and with unknown email both return 401 "Invalid email or password"
-- [ ] `/api/auth/me` with the token returns the profile; without a token or with a bad token returns 401
-- [ ] Register with `"role":"admin"` in the body still creates a user with role `owner`
-- [ ] In Atlas, collections `users`, `products`, `movements` exist and the Indexes tab shows the unique `email` index (users) and unique `owner_1_sku_1` index (products)
+Configure the environment variables:
 
-## Design decisions and assumptions (so far)
-- Mongoose 8 and Express 4 are pinned on purpose (SRS requires Mongoose 8-compatible code).
-- `unitCostPaise` is the single name for per-unit cost everywhere.
-- Cross-owner product/movement access returns **404** (Phase 2+).
-- Dashboard profit = sum of `profit` on sale movements only.
-- JWT is kept in `localStorage` on the frontend (assessment simplification; httpOnly cookies are safer in production).
-- Password rules: minimum 8 characters, maximum 72 bytes (bcrypt limit).
-- Registration returns a token so the user is logged in straight away.
-- `bcryptjs` (pure JavaScript bcrypt) is used instead of native `bcrypt` to avoid install problems; the algorithm and hashes are the same.
+```env
+PORT=5000
+MONGODB_URI=your_mongodb_connection_string
+JWT_SECRET=your_strong_random_secret
+JWT_EXPIRES_IN=1d
+CLIENT_URL=http://localhost:5173
+```
 
-## Implemented features
+**Important:** Replace the placeholder values with your actual configuration. Never commit your real `.env` file.
 
-- JWT registration/login and protected, owner-scoped API routes
-- Product CRUD, SKU validation, category filtering, search, and low-stock filtering
-- Stock-in, stock-out/sale, positive/negative stock adjustments, and movement filters
-- MongoDB transactions for stock changes, invoice creation, deletion, and cancellation
-- GST invoices with customer details, multiple items, line discounts, intra-state CGST/SGST,
-  inter-state IGST, invoice numbering, history, cancellation, printing, and CSV export
-- Dashboard totals, profit, recent activity, sales report, and invoice totals
-- Responsive React UI with loading, toast, modal, empty, and authentication states
+### 3. Start the Backend
 
-GST handling is an application calculation implementation, not a tax-law determination.
-The UI requires an explicit intra-state or inter-state supply choice. Verify GST rates,
-place of supply, discount treatment, and Indian tax reporting requirements with a
-qualified accountant or tax professional.
-
-Invoice unit prices are GST-exclusive. Per-line discounts reduce the taxable amount,
-then the entered per-line GST rate is applied; for example, ₹500 with no discount and
-an 18% rate totals ₹590. Invoice and sales-report totals use the same stored taxable
-and GST amounts.
-
-## API endpoints
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/health` | API health |
-| POST | `/api/auth/register` | Register |
-| POST | `/api/auth/login` | Login |
-| GET | `/api/auth/me` | Current user |
-| GET/POST | `/api/products` | List/create products |
-| GET/PUT/DELETE | `/api/products/:id` | Read/update/delete product |
-| POST | `/api/products/:productId/movements` | Record a stock movement |
-| GET | `/api/movements` | Movement history; supports `productId`, `type`, `from`, and `to` |
-| GET | `/api/dashboard/stats` | Dashboard totals |
-| GET | `/api/reports/sales?date=YYYY-MM-DD` | Daily or complete sales report |
-| GET/POST | `/api/invoices` | List/create invoices |
-| GET | `/api/invoices/:id` | Invoice details |
-| POST | `/api/invoices/:id/cancel` | Cancel invoice and restore stock |
-
-## Run from the project root
+From the `server` directory:
 
 ```bash
-npm run dev:client
 npm run dev
 ```
 
-Build and test:
+The backend will run locally on:
+
+```text
+http://localhost:5000
+```
+
+### 4. Configure the Frontend
+
+Open another terminal:
+
+```bash
+cd client
+npm install
+```
+
+Create the frontend `.env` file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Configure:
+
+```env
+VITE_API_URL=http://localhost:5000/api
+```
+
+### 5. Start the Frontend
+
+From the `client` directory:
+
+```bash
+npm run dev
+```
+
+Open the local URL provided by Vite, usually:
+
+```text
+http://localhost:5173
+```
+
+The frontend and backend should now be running locally.
+
+## API Endpoints
+
+The backend exposes REST API endpoints for authentication, inventory, stock movements, dashboard statistics, reports, and invoices.
+
+| Method             | Endpoint                             | Description              |
+| ------------------ | ------------------------------------ | ------------------------ |
+| GET                | `/api/health`                        | Check API health         |
+| POST               | `/api/auth/register`                 | Register a user          |
+| POST               | `/api/auth/login`                    | User login               |
+| GET                | `/api/auth/me`                       | Get authenticated user   |
+| GET / POST         | `/api/products`                      | List and create products |
+| GET / PUT / DELETE | `/api/products/:id`                  | Manage a product         |
+| POST               | `/api/products/:productId/movements` | Record stock movement    |
+| GET                | `/api/movements`                     | View movement history    |
+| GET                | `/api/dashboard/stats`               | Dashboard statistics     |
+| GET                | `/api/reports/sales?date=YYYY-MM-DD` | Sales report             |
+| GET / POST         | `/api/invoices`                      | List and create invoices |
+| GET                | `/api/invoices/:id`                  | Get invoice details      |
+| POST               | `/api/invoices/:id/cancel`           | Cancel an invoice        |
+
+Protected endpoints require a valid JWT access token.
+
+## Deployment
+
+StockSmart is deployed using Vercel and Render.
+
+### Frontend – Vercel
+
+1. Import the GitHub repository into Vercel.
+2. Set the Root Directory to `client`.
+3. Select Vite as the framework.
+4. Add the environment variable:
+
+```env
+VITE_API_URL=https://stocksmart-r0tu.onrender.com/api
+```
+
+5. Deploy the frontend.
+
+### Backend – Render
+
+1. Connect the GitHub repository to Render.
+2. Set the Root Directory to `server`.
+3. Configure the build command:
+
+```bash
+npm install && npm run build
+```
+
+4. Configure the start command:
+
+```bash
+npm start
+```
+
+5. Add the required environment variables:
+
+```env
+MONGODB_URI=your_mongodb_connection_string
+JWT_SECRET=your_strong_random_secret
+JWT_EXPIRES_IN=1d
+CLIENT_URL=your_vercel_frontend_origin
+```
+
+Use your actual frontend origin for `CLIENT_URL`, without a trailing slash.
+
+**Security note:** Keep database credentials and JWT secrets on the backend. Never expose them through frontend environment variables.
+
+## Testing
+
+StockSmart includes backend automated tests.
+
+Run the following command from the project root:
+
+```bash
+npm test
+```
+
+To build the frontend:
 
 ```bash
 npm run build
-npm test
 ```
+
+## Important Business Logic
+
+- All monetary values are stored internally as integer paise to avoid floating-point precision issues.
+- Product ownership is associated with authenticated users.
+- Stock movements maintain inventory transaction history.
+- Invoice creation and stock updates use MongoDB transactions.
+- Invoice cancellation restores the associated stock.
+- GST calculations support intra-state and inter-state transactions.
+
+**GST Disclaimer:** GST calculations are implemented as application logic. Actual tax rates, place-of-supply rules, and reporting requirements should be verified with a qualified tax professional.
+
+## Future Improvements
+
+- Advanced analytics and visual reporting.
+- More detailed inventory insights.
+- Additional business reporting capabilities.
+- Enhanced user and role management.
+
+## Author
+
+**Dipannita Chowdhury**
+
+- GitHub: [@lia-005](https://github.com/lia-005)
+- Project: [StockSmart](https://github.com/lia-005/StockSmart)
+
+---
+
+\<p align="center">   \<strong>StockSmart – Manage Inventory. Track Sales. Grow Your Business.\</strong> \</p>
